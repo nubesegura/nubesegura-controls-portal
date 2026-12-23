@@ -1,0 +1,33 @@
+{
+  "sample": true,
+  "schema_version": "0.3",
+  "source": "checkov",
+  "published_at": "2026-01-15T12:00:00Z",
+  "records": [
+    {
+      "source": "checkov",
+      "control_id": "SC-AWS-S3-002",
+      "repo": "sample-org/sample-repository",
+      "branch": "main",
+      "resource": "AWS::S3::Bucket.ExampleBucket",
+      "reason": "Fake sample",
+      "expires_in_days": 64
+    },
+    {
+      "source": "checkov",
+      "control_id": "SC-AWS-S3-001",
+      "repo": "sample-org/sample-repository",
+      "branch": "*",
+      "reason": "Fake sample",
+      "expires_in_days": 25
+    },
+    {
+      "source": "checkov",
+      "control_id": "SC-AWS-SQS-999",
+      "repo": "sample-org/sample-repository",
+      "branch": "main",
+      "reason": "Fake sample",
+      "expires_in_days": 90
+    }
+  ]
+}

@@ -1,0 +1,171 @@
+{
+  "sample": true,
+  "schema_version": "0.3",
+  "source": "hook",
+  "published_at": "2026-01-15T12:00:00Z",
+  "records": [
+    {
+      "schema_version": "0.3",
+      "id": "SC-AWS-LAMBDA-002",
+      "title": "Lambda functions in a VPC should use at least two availability zones",
+      "description": "Checks that the subnets of a function connected to a VPC are in two or more availability zones.",
+      "prevents": "A function that stops working when one availability zone fails.",
+      "engines": [
+        "hook"
+      ],
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "regions": [
+        "us-east-1",
+        "us-east-2",
+        "us-west-2"
+      ],
+      "mode": {
+        "dev": "WARN"
+      },
+      "security_hub": {
+        "control": "Lambda.5",
+        "severity": "MEDIUM"
+      },
+      "coverage": {
+        "cloudformation": true,
+        "terraform": false
+      },
+      "resources": {
+        "cloudformation": {
+          "type": "AWS::Lambda::Function",
+          "logical_id": "ExampleResource",
+          "required_properties": [
+            "VpcConfig.SubnetIds"
+          ]
+        },
+        "terraform": {
+          "type": "aws_lambda_function",
+          "logical_id": "example",
+          "required_properties": [
+            "vpc_config.subnet_ids"
+          ]
+        }
+      },
+      "examples": {
+        "cloudformation": {
+          "compliant": "ExampleResource:\n  Type: AWS::Lambda::Function\n  Properties:\n    VpcConfig:\n      SubnetIds: [subnet-zone-a, subnet-zone-b]",
+          "non_compliant": "ExampleResource:\n  Type: AWS::Lambda::Function\n  Properties:\n    VpcConfig:\n      SubnetIds: [subnet-zone-a]"
+        },
+        "terraform": {
+          "compliant": "resource \"aws_lambda_function\" \"example\" {\n  vpc_config {\n    subnet_ids = [\"subnet-zone-a\", \"subnet-zone-b\"]\n  }\n}",
+          "non_compliant": "resource \"aws_lambda_function\" \"example\" {\n  vpc_config {\n    subnet_ids = [\"subnet-zone-a\"]\n  }\n}"
+        }
+      }
+    },
+    {
+      "schema_version": "0.3",
+      "id": "SC-AWS-TAG-001",
+      "title": "Stacks should carry the repository name tag",
+      "description": "Checks that a stack has the tag repo-name.",
+      "prevents": "Resources that nobody can trace to their code.",
+      "engines": [
+        "hook"
+      ],
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "regions": [
+        "us-east-1",
+        "us-east-2",
+        "us-west-2"
+      ],
+      "mode": {
+        "dev": "WARN",
+        "prod": "FAIL"
+      },
+      "security_hub": null,
+      "coverage": {
+        "cloudformation": true,
+        "terraform": false
+      },
+      "resources": {
+        "cloudformation": {
+          "type": "AWS::SQS::Queue",
+          "logical_id": "ExampleResource",
+          "required_properties": [
+            "Tags"
+          ]
+        },
+        "terraform": {
+          "type": "aws_sqs_queue",
+          "logical_id": "example",
+          "required_properties": [
+            "tags"
+          ]
+        }
+      },
+      "examples": {
+        "cloudformation": {
+          "compliant": "ExampleResource:\n  Type: AWS::SQS::Queue\n  Properties:\n    Tags: [{Key: repo-name, Value: sample-repository}]",
+          "non_compliant": "ExampleResource:\n  Type: AWS::SQS::Queue\n  Properties:\n    Tags: []"
+        }
+      }
+    },
+    {
+      "schema_version": "0.3",
+      "id": "SC-AWS-S3-001",
+      "title": "S3 buckets should block public access",
+      "description": "Checks that a bucket sets the four settings of its public access block.",
+      "prevents": "Objects of a bucket that become readable by anyone.",
+      "engines": [
+        "hook"
+      ],
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "regions": [
+        "us-east-1",
+        "us-east-2",
+        "us-west-2"
+      ],
+      "mode": {
+        "dev": "FAIL",
+        "prod": "FAIL"
+      },
+      "security_hub": {
+        "control": "S3.8",
+        "severity": "HIGH"
+      },
+      "coverage": {
+        "cloudformation": true,
+        "terraform": false
+      },
+      "resources": {
+        "cloudformation": {
+          "type": "AWS::S3::Bucket",
+          "logical_id": "ExampleResource",
+          "required_properties": [
+            "PublicAccessBlockConfiguration"
+          ]
+        },
+        "terraform": {
+          "type": "aws_s3_bucket_public_access_block",
+          "logical_id": "example",
+          "required_properties": [
+            "block_public_acls"
+          ]
+        }
+      },
+      "examples": {
+        "cloudformation": {
+          "compliant": "ExampleResource:\n  Type: AWS::S3::Bucket\n  Properties:\n    PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}",
+          "non_compliant": "ExampleResource:\n  Type: AWS::S3::Bucket\n  Properties:\n    PublicAccessBlockConfiguration: {BlockPublicAcls: false}"
+        },
+        "terraform": {
+          "compliant": "resource \"aws_s3_bucket_public_access_block\" \"example\" {\n  block_public_acls = true\n  block_public_policy = true\n  ignore_public_acls = true\n  restrict_public_buckets = true\n}",
+          "non_compliant": "resource \"aws_s3_bucket_public_access_block\" \"example\" {\n  block_public_acls = false\n}"
+        }
+      }
+    }
+  ]
+}

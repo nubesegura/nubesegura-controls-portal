@@ -1,0 +1,73 @@
+[tool.ruff]
+line-length = 120
+target-version = "py314"
+src = ["src/backend"]
+# Diagram builders of the documentation: they need a library that is not in this repository.
+extend-exclude = ["scripts/diagrams", ".github/security-scan"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "PTH", "RUF", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+mypy_path = "src/backend:tests/backend"
+explicit_package_bases = true
+files = ["src/backend", "tests"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src/backend"]
+testpaths = ["tests"]
+timeout = 120
+addopts = "--strict-markers --strict-config"
+
+[tool.coverage.run]
+branch = true
+source = ["src/backend"]
+
+[tool.coverage.report]
+fail_under = 85
+skip_covered = true
+show_missing = true
+
+[tool.importlinter]
+root_packages = ["controls_portal", "services"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Layers point inwards"
+type = "layers"
+containers = ["controls_portal"]
+layers = ["config", "adapters", "application", "domain"]
+
+[[tool.importlinter.contracts]]
+name = "Inbound and outbound adapters are independent"
+type = "independence"
+modules = ["controls_portal.adapters.inbound", "controls_portal.adapters.outbound"]
+
+[[tool.importlinter.contracts]]
+name = "Domain and application do not use cloud or logging SDKs"
+type = "forbidden"
+source_modules = ["controls_portal.domain", "controls_portal.application"]
+forbidden_modules = ["boto3", "botocore", "aws_lambda_powertools", "opentelemetry", "azure"]
+
+[[tool.importlinter.contracts]]
+name = "The catalog function cannot load exceptions"
+type = "forbidden"
+source_modules = ["services.catalog", "controls_portal.config.catalog"]
+forbidden_modules = [
+    "controls_portal.domain.security_exceptions",
+    "controls_portal.application.use_cases.read_exceptions",
+    "controls_portal.adapters.inbound.security_exceptions",
+    "controls_portal.adapters.outbound.sample_exceptions",
+    "controls_portal.config.security_exceptions",
+    "controls_portal.adapters.outbound.real_exceptions",
+    "services.exceptions",
+    "controls_portal.application.use_cases.publish",
+    "controls_portal.adapters.inbound.publish",
+    "controls_portal.config.publish",
+    "services.publish",
+]
