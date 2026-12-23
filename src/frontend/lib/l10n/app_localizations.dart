@@ -1,0 +1,764 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:intl/intl.dart' as intl;
+
+import 'app_localizations_en.dart';
+
+// ignore_for_file: type=lint
+
+/// Callers can lookup localized strings with an instance of AppLocalizations
+/// returned by `AppLocalizations.of(context)`.
+///
+/// Applications need to include `AppLocalizations.delegate()` in their app's
+/// `localizationDelegates` list, and the locales they support in the app's
+/// `supportedLocales` list. For example:
+///
+/// ```dart
+/// import 'l10n/app_localizations.dart';
+///
+/// return MaterialApp(
+///   localizationsDelegates: AppLocalizations.localizationsDelegates,
+///   supportedLocales: AppLocalizations.supportedLocales,
+///   home: MyApplicationHome(),
+/// );
+/// ```
+///
+/// ## Update pubspec.yaml
+///
+/// Please make sure to update your pubspec.yaml to include the following
+/// packages:
+///
+/// ```yaml
+/// dependencies:
+///   # Internationalization support.
+///   flutter_localizations:
+///     sdk: flutter
+///   intl: any # Use the pinned version from flutter_localizations
+///
+///   # Rest of dependencies
+/// ```
+///
+/// ## iOS Applications
+///
+/// iOS applications define key application metadata, including supported
+/// locales, in an Info.plist file that is built into the application bundle.
+/// To configure the locales supported by your app, you’ll need to edit this
+/// file.
+///
+/// First, open your project’s ios/Runner.xcworkspace Xcode workspace file.
+/// Then, in the Project Navigator, open the Info.plist file under the Runner
+/// project’s Runner folder.
+///
+/// Next, select the Information Property List item, select Add Item from the
+/// Editor menu, then select Localizations from the pop-up menu.
+///
+/// Select and expand the newly-created Localizations item then, for each
+/// locale your application supports, add a new item and select the locale
+/// you wish to add from the pop-up menu in the Value field. This list should
+/// be consistent with the languages listed in the AppLocalizations.supportedLocales
+/// property.
+abstract class AppLocalizations {
+  AppLocalizations(String locale)
+    : localeName = intl.Intl.canonicalizedLocale(locale.toString());
+
+  final String localeName;
+
+  static AppLocalizations of(BuildContext context) {
+    return Localizations.of<AppLocalizations>(context, AppLocalizations)!;
+  }
+
+  static const LocalizationsDelegate<AppLocalizations> delegate =
+      _AppLocalizationsDelegate();
+
+  /// A list of this localizations delegate along with the default localizations
+  /// delegates.
+  ///
+  /// Returns a list of localizations delegates containing this delegate along with
+  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
+  /// and GlobalWidgetsLocalizations.delegate.
+  ///
+  /// Additional delegates can be added by appending to this list in
+  /// MaterialApp. This list does not have to be used at all if a custom list
+  /// of delegates is preferred or required.
+  static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
+      <LocalizationsDelegate<dynamic>>[
+        delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ];
+
+  /// A list of this localizations delegate's supported locales.
+  static const List<Locale> supportedLocales = <Locale>[Locale('en')];
+
+  /// No description provided for @appTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Controls portal'**
+  String get appTitle;
+
+  /// No description provided for @navControls.
+  ///
+  /// In en, this message translates to:
+  /// **'Controls'**
+  String get navControls;
+
+  /// No description provided for @navExceptions.
+  ///
+  /// In en, this message translates to:
+  /// **'Exceptions'**
+  String get navExceptions;
+
+  /// No description provided for @account.
+  ///
+  /// In en, this message translates to:
+  /// **'Account'**
+  String get account;
+
+  /// No description provided for @signOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign out'**
+  String get signOut;
+
+  /// No description provided for @signIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in'**
+  String get signIn;
+
+  /// No description provided for @sampleData.
+  ///
+  /// In en, this message translates to:
+  /// **'Sample data'**
+  String get sampleData;
+
+  /// No description provided for @loading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading'**
+  String get loading;
+
+  /// No description provided for @signedOutMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'You are signed out.'**
+  String get signedOutMessage;
+
+  /// No description provided for @sessionEndedMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Your session ended. Sign in to continue.'**
+  String get sessionEndedMessage;
+
+  /// No description provided for @loginFailedMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Login failed. Try again.'**
+  String get loginFailedMessage;
+
+  /// No description provided for @noGroupMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Your user has no access to this portal. Contact SecOps.'**
+  String get noGroupMessage;
+
+  /// No description provided for @noAccessMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'You do not have access to this page'**
+  String get noAccessMessage;
+
+  /// No description provided for @goToControls.
+  ///
+  /// In en, this message translates to:
+  /// **'Go to controls'**
+  String get goToControls;
+
+  /// No description provided for @tooManyRequests.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many requests. Try again in a moment.'**
+  String get tooManyRequests;
+
+  /// No description provided for @unexpectedError.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong.'**
+  String get unexpectedError;
+
+  /// No description provided for @unexpectedErrorReference.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong. Reference: {reference}'**
+  String unexpectedErrorReference(String reference);
+
+  /// No description provided for @tryAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get tryAgain;
+
+  /// No description provided for @engineHook.
+  ///
+  /// In en, this message translates to:
+  /// **'Hook'**
+  String get engineHook;
+
+  /// No description provided for @engineCheckov.
+  ///
+  /// In en, this message translates to:
+  /// **'Checkov'**
+  String get engineCheckov;
+
+  /// No description provided for @noEquivalent.
+  ///
+  /// In en, this message translates to:
+  /// **'No equivalent'**
+  String get noEquivalent;
+
+  /// No description provided for @severityInformational.
+  ///
+  /// In en, this message translates to:
+  /// **'Informational'**
+  String get severityInformational;
+
+  /// No description provided for @severityLow.
+  ///
+  /// In en, this message translates to:
+  /// **'Low'**
+  String get severityLow;
+
+  /// No description provided for @severityMedium.
+  ///
+  /// In en, this message translates to:
+  /// **'Medium'**
+  String get severityMedium;
+
+  /// No description provided for @severityHigh.
+  ///
+  /// In en, this message translates to:
+  /// **'High'**
+  String get severityHigh;
+
+  /// No description provided for @severityCritical.
+  ///
+  /// In en, this message translates to:
+  /// **'Critical'**
+  String get severityCritical;
+
+  /// No description provided for @noControls.
+  ///
+  /// In en, this message translates to:
+  /// **'There are no published controls'**
+  String get noControls;
+
+  /// No description provided for @noExceptions.
+  ///
+  /// In en, this message translates to:
+  /// **'There are no active exceptions'**
+  String get noExceptions;
+
+  /// No description provided for @hookControlsUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Hook controls are not available now. The list is incomplete.'**
+  String get hookControlsUnavailable;
+
+  /// No description provided for @checkovControlsUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Checkov controls are not available now. The list is incomplete.'**
+  String get checkovControlsUnavailable;
+
+  /// No description provided for @hookExceptionsUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Hook exceptions are not available now. The list is incomplete.'**
+  String get hookExceptionsUnavailable;
+
+  /// No description provided for @checkovExceptionsUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Checkov exceptions are not available now. The list is incomplete.'**
+  String get checkovExceptionsUnavailable;
+
+  /// No description provided for @recordsLeftOut.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 record could not be shown} other{{count} records could not be shown}}'**
+  String recordsLeftOut(int count);
+
+  /// No description provided for @search.
+  ///
+  /// In en, this message translates to:
+  /// **'Search by code, title or Security Hub control'**
+  String get search;
+
+  /// No description provided for @searchLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Search'**
+  String get searchLabel;
+
+  /// No description provided for @copyCompliant.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy compliant example'**
+  String get copyCompliant;
+
+  /// No description provided for @copyNonCompliant.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy non-compliant example'**
+  String get copyNonCompliant;
+
+  /// No description provided for @filters.
+  ///
+  /// In en, this message translates to:
+  /// **'Filters'**
+  String get filters;
+
+  /// No description provided for @filtersActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Filters ({count})'**
+  String filtersActive(int count);
+
+  /// No description provided for @service.
+  ///
+  /// In en, this message translates to:
+  /// **'Service'**
+  String get service;
+
+  /// No description provided for @engine.
+  ///
+  /// In en, this message translates to:
+  /// **'Engine'**
+  String get engine;
+
+  /// No description provided for @environment.
+  ///
+  /// In en, this message translates to:
+  /// **'Environment'**
+  String get environment;
+
+  /// No description provided for @severity.
+  ///
+  /// In en, this message translates to:
+  /// **'Severity'**
+  String get severity;
+
+  /// No description provided for @allValues.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get allValues;
+
+  /// No description provided for @clear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get clear;
+
+  /// No description provided for @code.
+  ///
+  /// In en, this message translates to:
+  /// **'Code'**
+  String get code;
+
+  /// No description provided for @title.
+  ///
+  /// In en, this message translates to:
+  /// **'Title'**
+  String get title;
+
+  /// No description provided for @noMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'No controls match. Clear the search and filters.'**
+  String get noMatches;
+
+  /// No description provided for @updated.
+  ///
+  /// In en, this message translates to:
+  /// **'Updated: {sources}'**
+  String updated(String sources);
+
+  /// No description provided for @sourceDate.
+  ///
+  /// In en, this message translates to:
+  /// **'{source} {date} UTC'**
+  String sourceDate(String source, String date);
+
+  /// No description provided for @terraformOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Terraform only'**
+  String get terraformOnly;
+
+  /// No description provided for @modeWarns.
+  ///
+  /// In en, this message translates to:
+  /// **'Warns'**
+  String get modeWarns;
+
+  /// No description provided for @modeBlocks.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocks'**
+  String get modeBlocks;
+
+  /// No description provided for @modeNotPublished.
+  ///
+  /// In en, this message translates to:
+  /// **'Not published'**
+  String get modeNotPublished;
+
+  /// No description provided for @modeOf.
+  ///
+  /// In en, this message translates to:
+  /// **'{environment}: {mode}'**
+  String modeOf(String environment, String mode);
+
+  /// No description provided for @securityHub.
+  ///
+  /// In en, this message translates to:
+  /// **'Security Hub {control} - {severity}'**
+  String securityHub(String control, String severity);
+
+  /// No description provided for @whatItIs.
+  ///
+  /// In en, this message translates to:
+  /// **'What it is'**
+  String get whatItIs;
+
+  /// No description provided for @whatItPrevents.
+  ///
+  /// In en, this message translates to:
+  /// **'What it prevents'**
+  String get whatItPrevents;
+
+  /// No description provided for @regions.
+  ///
+  /// In en, this message translates to:
+  /// **'Regions'**
+  String get regions;
+
+  /// No description provided for @environments.
+  ///
+  /// In en, this message translates to:
+  /// **'Environments'**
+  String get environments;
+
+  /// No description provided for @resourceType.
+  ///
+  /// In en, this message translates to:
+  /// **'Resource type'**
+  String get resourceType;
+
+  /// No description provided for @resource.
+  ///
+  /// In en, this message translates to:
+  /// **'Resource'**
+  String get resource;
+
+  /// No description provided for @logicalId.
+  ///
+  /// In en, this message translates to:
+  /// **'Logical ID'**
+  String get logicalId;
+
+  /// No description provided for @requiredProperties.
+  ///
+  /// In en, this message translates to:
+  /// **'Required'**
+  String get requiredProperties;
+
+  /// No description provided for @cloudFormation.
+  ///
+  /// In en, this message translates to:
+  /// **'CloudFormation'**
+  String get cloudFormation;
+
+  /// No description provided for @terraform.
+  ///
+  /// In en, this message translates to:
+  /// **'Terraform'**
+  String get terraform;
+
+  /// No description provided for @compliant.
+  ///
+  /// In en, this message translates to:
+  /// **'Compliant'**
+  String get compliant;
+
+  /// No description provided for @nonCompliant.
+  ///
+  /// In en, this message translates to:
+  /// **'Non-compliant'**
+  String get nonCompliant;
+
+  /// No description provided for @copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy'**
+  String get copy;
+
+  /// No description provided for @exampleCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Example copied'**
+  String get exampleCopied;
+
+  /// No description provided for @hookNoTerraform.
+  ///
+  /// In en, this message translates to:
+  /// **'This control does not check Terraform. Follow the example to comply.'**
+  String get hookNoTerraform;
+
+  /// No description provided for @exampleNotAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Example not available'**
+  String get exampleNotAvailable;
+
+  /// No description provided for @exampleScope.
+  ///
+  /// In en, this message translates to:
+  /// **'Each example shows only this control. Other controls can also apply to the same resource.'**
+  String get exampleScope;
+
+  /// No description provided for @controlNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Control not found'**
+  String get controlNotFound;
+
+  /// No description provided for @clearFilters.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear filters'**
+  String get clearFilters;
+
+  /// No description provided for @tryAgainSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again: {source}'**
+  String tryAgainSource(String source);
+
+  /// No description provided for @searchExceptions.
+  ///
+  /// In en, this message translates to:
+  /// **'Search by code, reason, account or resource'**
+  String get searchExceptions;
+
+  /// No description provided for @source.
+  ///
+  /// In en, this message translates to:
+  /// **'Source'**
+  String get source;
+
+  /// No description provided for @control.
+  ///
+  /// In en, this message translates to:
+  /// **'Control'**
+  String get control;
+
+  /// No description provided for @awsAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Account'**
+  String get awsAccount;
+
+  /// No description provided for @repository.
+  ///
+  /// In en, this message translates to:
+  /// **'Repository'**
+  String get repository;
+
+  /// No description provided for @state.
+  ///
+  /// In en, this message translates to:
+  /// **'State'**
+  String get state;
+
+  /// No description provided for @stateActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get stateActive;
+
+  /// No description provided for @stateExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Expired'**
+  String get stateExpired;
+
+  /// No description provided for @expires.
+  ///
+  /// In en, this message translates to:
+  /// **'Expires'**
+  String get expires;
+
+  /// No description provided for @from.
+  ///
+  /// In en, this message translates to:
+  /// **'From'**
+  String get from;
+
+  /// No description provided for @expiresSoon.
+  ///
+  /// In en, this message translates to:
+  /// **'Expires soon'**
+  String get expiresSoon;
+
+  /// No description provided for @daysLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{Last day} =1{1 day left} other{{count} days left}}'**
+  String daysLeft(int count);
+
+  /// No description provided for @wholeStack.
+  ///
+  /// In en, this message translates to:
+  /// **'Whole stack'**
+  String get wholeStack;
+
+  /// No description provided for @allResources.
+  ///
+  /// In en, this message translates to:
+  /// **'All resources'**
+  String get allResources;
+
+  /// No description provided for @controlNotInCatalog.
+  ///
+  /// In en, this message translates to:
+  /// **'Control not in the catalog'**
+  String get controlNotInCatalog;
+
+  /// No description provided for @catalogIncomplete.
+  ///
+  /// In en, this message translates to:
+  /// **'The catalog is incomplete. This control cannot be opened now.'**
+  String get catalogIncomplete;
+
+  /// No description provided for @noExceptionMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'No exceptions match. Clear the search and filters.'**
+  String get noExceptionMatches;
+
+  /// No description provided for @hooksLive.
+  ///
+  /// In en, this message translates to:
+  /// **'Hooks: live'**
+  String get hooksLive;
+
+  /// No description provided for @checkovCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Checkov copy: {date} UTC'**
+  String checkovCopy(String date);
+
+  /// No description provided for @checkovCopyUndated.
+  ///
+  /// In en, this message translates to:
+  /// **'Checkov copy: date not published'**
+  String get checkovCopyUndated;
+
+  /// No description provided for @checkovNote.
+  ///
+  /// In en, this message translates to:
+  /// **'An exception takes effect when the repository uses a release that contains it.'**
+  String get checkovNote;
+
+  /// No description provided for @region.
+  ///
+  /// In en, this message translates to:
+  /// **'Region'**
+  String get region;
+
+  /// No description provided for @stack.
+  ///
+  /// In en, this message translates to:
+  /// **'Stack'**
+  String get stack;
+
+  /// No description provided for @branch.
+  ///
+  /// In en, this message translates to:
+  /// **'Branch'**
+  String get branch;
+
+  /// No description provided for @reason.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason'**
+  String get reason;
+
+  /// No description provided for @created.
+  ///
+  /// In en, this message translates to:
+  /// **'Created'**
+  String get created;
+
+  /// No description provided for @createdBy.
+  ///
+  /// In en, this message translates to:
+  /// **'Created by'**
+  String get createdBy;
+
+  /// No description provided for @utcDate.
+  ///
+  /// In en, this message translates to:
+  /// **'{date} UTC'**
+  String utcDate(String date);
+
+  /// No description provided for @openControl.
+  ///
+  /// In en, this message translates to:
+  /// **'Open control'**
+  String get openControl;
+
+  /// No description provided for @close.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get close;
+}
+
+class _AppLocalizationsDelegate
+    extends LocalizationsDelegate<AppLocalizations> {
+  const _AppLocalizationsDelegate();
+
+  @override
+  Future<AppLocalizations> load(Locale locale) {
+    return SynchronousFuture<AppLocalizations>(lookupAppLocalizations(locale));
+  }
+
+  @override
+  bool isSupported(Locale locale) =>
+      <String>['en'].contains(locale.languageCode);
+
+  @override
+  bool shouldReload(_AppLocalizationsDelegate old) => false;
+}
+
+AppLocalizations lookupAppLocalizations(Locale locale) {
+  // Lookup logic when only language code is specified.
+  switch (locale.languageCode) {
+    case 'en':
+      return AppLocalizationsEn();
+  }
+
+  throw FlutterError(
+    'AppLocalizations.delegate failed to load unsupported locale "$locale". This is likely '
+    'an issue with the localizations generation tool. Please file an issue '
+    'on GitHub with a reproducible sample app and the gen-l10n configuration '
+    'that was used.',
+  );
+}
