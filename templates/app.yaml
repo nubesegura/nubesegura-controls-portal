@@ -1,0 +1,1117 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  Controls portal, application stack (us-east-2): site, login, API, functions, data bucket, alarms and budget.
+  The own address is not part of it yet.
+
+Parameters:
+  DataMode:
+    Type: String
+    Description: One mode for every data source. Only real creates the publication and gives permissions on data.
+    AllowedValues: [sample, real]
+  LoginDomainPrefix:
+    Type: String
+    Description: Prefix of the Cognito login domain, unique in the Region. Changing it replaces the domain.
+    AllowedPattern: "^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$"
+  BlockedCountries:
+    Type: CommaDelimitedList
+    Description: ISO 3166-1 codes of the countries that CloudFront blocks
+  AlertEmail:
+    Type: String
+    Description: Address that receives the alarms and the budget notices
+    NoEcho: true
+    AllowedPattern: "^[^@ ]+@[^@ ]+[.][^@ ]+$"
+  SamlMetadataUrl:
+    Type: String
+    Description: Metadata address of the SAML application in IAM Identity Center
+    NoEcho: true
+    AllowedPattern: "^https://.+$"
+  IdentityStoreId:
+    Type: String
+    Description: ID of the identity store of the organization
+    NoEcho: true
+    AllowedPattern: "^d-[0-9a-f]{10}$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+  InstanceKeyArn:
+    Type: String
+    Description: ARN of the KMS key of the Identity Center instance, in the management account
+    NoEcho: true
+    AllowedPattern: "^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[A-Za-z0-9-]+$"
+  GroupIds:
+    Type: String
+    Description: JSON object that maps each of the seven listed groups to its ID
+    NoEcho: true
+    AllowedPattern: '^[{].+[}]$'
+  HooksTableKeyArn:
+    Type: String
+    Description: ARN of the customer managed KMS key of the exceptions table of the hooks. Real mode only.
+    NoEcho: true
+    Default: ""
+    AllowedPattern: "^$|^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[A-Za-z0-9-]+$"
+  PublisherSubject:
+    Type: String
+    Description: Exact OIDC subject, with immutable IDs, of the main branch that may publish. Real mode only.
+    NoEcho: true
+    Default: ""
+    AllowedPattern: "^$|^repo:[A-Za-z0-9-]+@[0-9]+/[A-Za-z0-9._-]+@[0-9]+:ref:refs/heads/main$"
+
+# A missing value stops the real mode before any change.
+Rules:
+  RealModeValues:
+    RuleCondition: !Equals [!Ref DataMode, real]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref HooksTableKeyArn, ""]]
+        AssertDescription: HooksTableKeyArn is required in real mode.
+      - Assert: !Not [!Equals [!Ref PublisherSubject, ""]]
+        AssertDescription: PublisherSubject is required in real mode.
+
+Conditions:
+  IsSample: !Equals [!Ref DataMode, sample]
+  IsReal: !Equals [!Ref DataMode, real]
+  # Rules already require the key in real mode; the statement that names it needs one.
+  HasHooksKey: !And [!Condition IsReal, !Not [!Equals [!Ref HooksTableKeyArn, ""]]]
+
+Resources:
+  # ---------------------------------------------------------------- Site
+  # SSE-S3 and not SSE-KMS: the bucket holds only the public files of the web build.
+  SiteBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub ["bckt-${R}-ctrlportal-site-${AWS::AccountId}-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-noncurrent-versions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  SiteBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SiteBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowDistribution
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub ${SiteBucket.Arn}/*
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt SiteBucket.Arn
+              - !Sub ${SiteBucket.Arn}/*
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  SiteOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub ["oac-${R}-ctrlportal-site-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  ResponseHeadersPolicy:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub ["rhp-${R}-ctrlportal-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+        SecurityHeadersConfig:
+          ContentSecurityPolicy:
+            Override: true
+            # Tested with the release build of the site. The browser calls the token endpoint of the login domain.
+            ContentSecurityPolicy: !Sub >-
+              default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline';
+              img-src 'self'; font-src 'self';
+              connect-src 'self' https://${LoginDomainPrefix}.auth.${AWS::Region}.amazoncognito.com;
+              object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+          StrictTransportSecurity:
+            AccessControlMaxAgeSec: 31536000
+            IncludeSubdomains: true
+            Override: true
+          ContentTypeOptions:
+            Override: true
+          FrameOptions:
+            FrameOption: DENY
+            Override: true
+          ReferrerPolicy:
+            ReferrerPolicy: no-referrer
+            Override: true
+        CustomHeadersConfig:
+          Items:
+            # Flutter file names carry no hash: the browser revalidates. The no-store of the API is kept.
+            - Header: Cache-Control
+              Value: no-cache
+              Override: false
+
+  # No custom error responses (they would replace the 403 of the API) and no web ACL: accepted by the owner. The
+  # address and certificate of AWS stay until the own address. The access log is delivered by the edge stack.
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: !Ref "AWS::StackName"
+        Enabled: true
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_100
+        DefaultRootObject: index.html
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
+        Restrictions:
+          GeoRestriction:
+            RestrictionType: blacklist
+            Locations: !Ref BlockedCountries
+        Origins:
+          - Id: site
+            DomainName: !GetAtt SiteBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt SiteOriginAccessControl.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+          - Id: api
+            DomainName: !Sub ${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              HTTPSPort: 443
+              OriginSSLProtocols: [TLSv1.2]
+        DefaultCacheBehavior:
+          TargetOriginId: site
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          Compress: true
+          # Managed policy CachingOptimized
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          ResponseHeadersPolicyId: !Ref ResponseHeadersPolicy
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD]
+            Compress: false
+            # Managed policy CachingDisabled
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            # Managed policy AllViewerExceptHostHeader: Authorization reaches the API
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            ResponseHeadersPolicyId: !Ref ResponseHeadersPolicy
+      Tags:
+        - Key: Name
+          Value: !Sub ["cfd-${R}-ctrlportal-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  # ---------------------------------------------------------------- Login
+  # The pool keeps the identity (sub) of each user in the audit records: it is retained.
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: !Sub ["cgnp-${R}-ctrlportal-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      UserPoolTier: LITE
+      # Cannot change after the pool exists.
+      UsernameConfiguration:
+        CaseSensitive: true
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: admin_only
+            Priority: 1
+      MfaConfiguration: "OFF"
+      DeletionProtection: ACTIVE
+      UserPoolTags:
+        team-owner: nube-segura
+        project-name: nubesegura-controls-portal
+        app-name: controls-portal
+        repo-name: nubesegura-controls-portal
+        env-type: org
+
+  IdentityProvider:
+    Type: AWS::Cognito::UserPoolIdentityProvider
+    Properties:
+      UserPoolId: !Ref UserPool
+      # The backend and the site expect exactly this name. No attribute is mapped.
+      ProviderName: IdentityCenter
+      ProviderType: SAML
+      ProviderDetails:
+        MetadataURL: !Ref SamlMetadataUrl
+        IDPSignout: "false"
+
+  UserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      UserPoolId: !Ref UserPool
+      Domain: !Ref LoginDomainPrefix
+      ManagedLoginVersion: 1
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub ["cgnc-${R}-ctrlportal-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid]
+      SupportedIdentityProviders:
+        - !Ref IdentityProvider
+      CallbackURLs:
+        - !Sub https://${Distribution.DomainName}/
+      # The site sends exactly this address, to tell that the logout came back.
+      LogoutURLs:
+        - !Sub https://${Distribution.DomainName}/?signed-out
+      # Without a list, password (SRP) and custom flows are on.
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+      IdTokenValidity: 5
+      AccessTokenValidity: 5
+      RefreshTokenValidity: 60
+      TokenValidityUnits:
+        IdToken: minutes
+        AccessToken: minutes
+        RefreshToken: minutes
+
+  # ---------------------------------------------------------------- API
+  # The default execute-api address stays until the own address (it is the origin of CloudFront).
+  Api:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub ["apig-${R}-ctrlportal-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      ProtocolType: HTTP
+      Tags:
+        team-owner: nube-segura
+        project-name: nubesegura-controls-portal
+        app-name: controls-portal
+        repo-name: nubesegura-controls-portal
+        env-type: org
+
+  Authorizer:
+    Type: AWS::ApiGatewayV2::Authorizer
+    Properties:
+      ApiId: !Ref Api
+      Name: !Sub ["apiga-${R}-ctrlportal-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      AuthorizerType: JWT
+      IdentitySource: [$request.header.Authorization]
+      JwtConfiguration:
+        Audience:
+          - !Ref UserPoolClient
+        Issuer: !GetAtt UserPool.ProviderURL
+
+  # Holds audit records: kept when the stack is deleted.
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub ["/aws/apigateway/apig-${R}-ctrlportal-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      RetentionInDays: 90
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  ApiStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref Api
+      StageName: $default
+      AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 5
+        ThrottlingBurstLimit: 20
+      AccessLogSettings:
+        DestinationArn: !GetAtt ApiLogGroup.Arn
+        # No token, name or email. A rejected token leaves sub empty.
+        Format: >-
+          {"requestId":"$context.requestId","time":"$context.requestTime","route":"$context.routeKey",
+          "status":"$context.status","sub":"$context.authorizer.claims.sub",
+          "latency":"$context.responseLatency","sourceIp":"$context.identity.sourceIp"}
+      Tags:
+        team-owner: nube-segura
+        project-name: nubesegura-controls-portal
+        app-name: controls-portal
+        repo-name: nubesegura-controls-portal
+        env-type: org
+
+  CatalogIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref Api
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt CatalogFunction.Arn
+      PayloadFormatVersion: "2.0"
+
+  CatalogRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: GET /api/catalog
+      AuthorizationType: JWT
+      AuthorizerId: !Ref Authorizer
+      Target: !Sub integrations/${CatalogIntegration}
+
+  CatalogPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref CatalogFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref "AWS::AccountId"
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/catalog
+
+  ExceptionsIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref Api
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt ExceptionsFunction.Arn
+      PayloadFormatVersion: "2.0"
+
+  ExceptionsRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: GET /api/exceptions
+      AuthorizationType: JWT
+      AuthorizerId: !Ref Authorizer
+      Target: !Sub integrations/${ExceptionsIntegration}
+
+  ExceptionsPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ExceptionsFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref "AWS::AccountId"
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/exceptions
+
+  # ---------------------------------------------------------------- Functions: one role, log group and layer each
+  CatalogLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub ["/aws/lambda/fnc-${R}-ctrlportal-catalog-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      RetentionInDays: 90
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  CatalogRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub ["iamr-${R}-ctrlportal-catalog-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      Description: Execution role of the catalog function
+      MaxSessionDuration: 3600
+      PermissionsBoundary: !Sub
+        - arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/iamp-${R}-baseline-infraboundary-org
+        - R: !Join ["", !Split ["-", !Ref "AWS::Region"]]
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: !Sub ["iamp-${R}-ctrlportal-catalog-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # The store ARN carries the management account, taken from the instance key ARN. Users, groups and
+              # memberships have no account in their ARN, and any user can sign in: their wildcard is unavoidable.
+              - Sid: GroupLookup
+                Effect: Allow
+                Action:
+                  - identitystore:GetUserId
+                  - identitystore:DescribeUser
+                  - identitystore:IsMemberInGroups
+                Resource:
+                  - !Sub
+                    - arn:${AWS::Partition}:identitystore::${ManagementAccount}:identitystore/${IdentityStoreId}
+                    - ManagementAccount: !Select [4, !Split [":", !Ref InstanceKeyArn]]
+                  - !Sub arn:${AWS::Partition}:identitystore:::user/*
+                  - !Sub arn:${AWS::Partition}:identitystore:::group/*
+                  - !Sub arn:${AWS::Partition}:identitystore:::membership/*
+              - Sid: InstanceKey
+                Effect: Allow
+                Action: kms:Decrypt
+                Resource: !Ref InstanceKeyArn
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub identitystore.${AWS::Region}.amazonaws.com
+              - !If
+                - IsReal
+                - Sid: ReadPublishedCatalog
+                  Effect: Allow
+                  Action: s3:GetObject
+                  Resource: !Sub ${DataBucket.Arn}/catalog/*
+                - !Ref AWS::NoValue
+              - Sid: OwnLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt CatalogLogGroup.Arn
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  CatalogSamplesLayer:
+    Type: AWS::Serverless::LayerVersion
+    Condition: IsSample
+    Properties:
+      LayerName: !Sub ["lyr-${R}-ctrlportal-samples-catalog-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      Description: Fake catalog documents of the sample mode
+      ContentUri: ../samples/catalog/
+      CompatibleRuntimes: [python3.14]
+      CompatibleArchitectures: [arm64]
+      RetentionPolicy: Delete
+
+  CatalogFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub ["fnc-${R}-ctrlportal-catalog-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      Description: Serves GET /api/catalog
+      CodeUri: ../src/backend/
+      Handler: services.catalog.handler.lambda_handler
+      Runtime: python3.14
+      Architectures: [arm64]
+      MemorySize: 512
+      Timeout: 15
+      Role: !GetAtt CatalogRole.Arn
+      # Sample mode only.
+      Layers: !If [IsReal, !Ref "AWS::NoValue", [!Ref CatalogSamplesLayer]]
+      LoggingConfig:
+        LogFormat: JSON
+        LogGroup: !Ref CatalogLogGroup
+      Environment:
+        Variables:
+          IDENTITY_STORE_ID: !Ref IdentityStoreId
+          GROUP_IDS: !Ref GroupIds
+          DATA_MODE: !Ref DataMode
+          DATA_BUCKET: !If [IsReal, !Ref DataBucket, !Ref "AWS::NoValue"]
+      Tags:
+        team-owner: nube-segura
+        project-name: nubesegura-controls-portal
+        app-name: controls-portal
+        repo-name: nubesegura-controls-portal
+        env-type: org
+  # Holds audit records: kept when the stack is deleted.
+  ExceptionsLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub ["/aws/lambda/fnc-${R}-ctrlportal-exceptions-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      RetentionInDays: 90
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  ExceptionsRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub ["iamr-${R}-ctrlportal-exceptions-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      Description: Execution role of the exceptions function
+      MaxSessionDuration: 3600
+      PermissionsBoundary: !Sub
+        - arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/iamp-${R}-baseline-infraboundary-org
+        - R: !Join ["", !Split ["-", !Ref "AWS::Region"]]
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: !Sub ["iamp-${R}-ctrlportal-exceptions-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # The store ARN carries the management account, taken from the instance key ARN. Users, groups and
+              # memberships have no account in their ARN, and any user can sign in: their wildcard is unavoidable.
+              - Sid: GroupLookup
+                Effect: Allow
+                Action:
+                  - identitystore:GetUserId
+                  - identitystore:DescribeUser
+                  - identitystore:IsMemberInGroups
+                Resource:
+                  - !Sub
+                    - arn:${AWS::Partition}:identitystore::${ManagementAccount}:identitystore/${IdentityStoreId}
+                    - ManagementAccount: !Select [4, !Split [":", !Ref InstanceKeyArn]]
+                  - !Sub arn:${AWS::Partition}:identitystore:::user/*
+                  - !Sub arn:${AWS::Partition}:identitystore:::group/*
+                  - !Sub arn:${AWS::Partition}:identitystore:::membership/*
+              - Sid: InstanceKey
+                Effect: Allow
+                Action: kms:Decrypt
+                Resource: !Ref InstanceKeyArn
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub identitystore.${AWS::Region}.amazonaws.com
+              - !If
+                - IsReal
+                - Sid: ReadExceptionsCopy
+                  Effect: Allow
+                  Action: s3:GetObject
+                  Resource: !Sub ${DataBucket.Arn}/exceptions/*
+                - !Ref AWS::NoValue
+              - !If
+                - IsReal
+                - Sid: ScanHooksExceptions
+                  Effect: Allow
+                  Action: dynamodb:Scan
+                  Resource: !Sub
+                    - arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-${R}-cfnhooks-exceptions-org
+                    - R: !Join ["", !Split ["-", !Ref "AWS::Region"]]
+                - !Ref AWS::NoValue
+              - !If
+                - HasHooksKey
+                - Sid: HooksTableKey
+                  Effect: Allow
+                  Action: kms:Decrypt
+                  Resource: !Ref HooksTableKeyArn
+                  Condition:
+                    StringEquals:
+                      kms:ViaService: !Sub dynamodb.${AWS::Region}.amazonaws.com
+                - !Ref AWS::NoValue
+              - Sid: OwnLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt ExceptionsLogGroup.Arn
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  ExceptionsSamplesLayer:
+    Type: AWS::Serverless::LayerVersion
+    Condition: IsSample
+    Properties:
+      LayerName: !Sub ["lyr-${R}-ctrlportal-samples-exceptions-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      Description: Fake exceptions documents of the sample mode
+      ContentUri: ../samples/exceptions/
+      CompatibleRuntimes: [python3.14]
+      CompatibleArchitectures: [arm64]
+      RetentionPolicy: Delete
+
+  ExceptionsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub ["fnc-${R}-ctrlportal-exceptions-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      Description: Serves GET /api/exceptions
+      CodeUri: ../src/backend/
+      Handler: services.exceptions.handler.lambda_handler
+      Runtime: python3.14
+      Architectures: [arm64]
+      MemorySize: 512
+      Timeout: 15
+      Role: !GetAtt ExceptionsRole.Arn
+      # Sample mode only.
+      Layers: !If [IsReal, !Ref "AWS::NoValue", [!Ref ExceptionsSamplesLayer]]
+      LoggingConfig:
+        LogFormat: JSON
+        LogGroup: !Ref ExceptionsLogGroup
+      Environment:
+        Variables:
+          IDENTITY_STORE_ID: !Ref IdentityStoreId
+          GROUP_IDS: !Ref GroupIds
+          DATA_MODE: !Ref DataMode
+          DATA_BUCKET: !If [IsReal, !Ref DataBucket, !Ref "AWS::NoValue"]
+          EXCEPTIONS_TABLE: !If
+            - IsReal
+            - !Sub ["tb-${R}-cfnhooks-exceptions-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+            - !Ref AWS::NoValue
+      Tags:
+        team-owner: nube-segura
+        project-name: nubesegura-controls-portal
+        app-name: controls-portal
+        repo-name: nubesegura-controls-portal
+        env-type: org
+
+  # ---------------------------------------------------------------- Publication (real mode only)
+  PublishLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: IsReal
+    Properties:
+      LogGroupName: !Sub ["/aws/lambda/fnc-${R}-ctrlportal-publish-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      RetentionInDays: 90
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  # The only role that writes published data, and it cannot read the exceptions. ListBucket makes S3 answer 404 for a
+  # document that was never published.
+  PublishRole:
+    Type: AWS::IAM::Role
+    Condition: IsReal
+    Properties:
+      RoleName: !Sub ["iamr-${R}-ctrlportal-publish-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      Description: Execution role of the publication function
+      MaxSessionDuration: 3600
+      PermissionsBoundary: !Sub
+        - arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/iamp-${R}-baseline-infraboundary-org
+        - R: !Join ["", !Split ["-", !Ref "AWS::Region"]]
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: !Sub ["iamp-${R}-ctrlportal-publish-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListDataBucket
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt DataBucket.Arn
+              - Sid: ReadPublishedCatalog
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub ${DataBucket.Arn}/catalog/*
+              - Sid: WritePublished
+                Effect: Allow
+                Action: s3:PutObject
+                Resource:
+                  - !Sub ${DataBucket.Arn}/catalog/*
+                  - !Sub ${DataBucket.Arn}/exceptions/*
+              - Sid: OwnLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt PublishLogGroup.Arn
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  PublishFunction:
+    Type: AWS::Serverless::Function
+    Condition: IsReal
+    Properties:
+      FunctionName: !Sub ["fnc-${R}-ctrlportal-publish-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      Description: Validates and stores a published document
+      CodeUri: ../src/backend/
+      Handler: services.publish.handler.lambda_handler
+      Runtime: python3.14
+      Architectures: [arm64]
+      MemorySize: 256
+      Timeout: 10
+      Role: !GetAtt PublishRole.Arn
+      LoggingConfig:
+        LogFormat: JSON
+        LogGroup: !Ref PublishLogGroup
+      Environment:
+        Variables:
+          DATA_BUCKET: !Ref DataBucket
+      Tags:
+        team-owner: nube-segura
+        project-name: nubesegura-controls-portal
+        app-name: controls-portal
+        repo-name: nubesegura-controls-portal
+        env-type: org
+
+  # For a publisher that cannot use the deploy role. It invokes the publication and nothing else: one exact subject.
+  PublisherRole:
+    Type: AWS::IAM::Role
+    Condition: IsReal
+    Properties:
+      RoleName: !Sub ["iamr-${R}-ctrlportal-publisher-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      Description: Assumed by one GitHub repository to publish its document
+      MaxSessionDuration: 3600
+      PermissionsBoundary: !Sub
+        - arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/iamp-${R}-baseline-infraboundary-org
+        - R: !Join ["", !Split ["-", !Ref "AWS::Region"]]
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Ref PublisherSubject
+      Policies:
+        - PolicyName: !Sub ["iamp-${R}-ctrlportal-publisher-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: InvokePublication
+                Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt PublishFunction.Arn
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  # ---------------------------------------------------------------- Data (written only in real mode)
+  DataBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub ["bckt-${R}-ctrlportal-data-${AWS::AccountId}-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+            BucketKeyEnabled: true
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-noncurrent-versions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  DataBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref DataBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # Confidential: only the exceptions function and three administrative readers (the SecOps SSO role, the
+          # break-glass role of the accounts baseline and the root user) are left out of this deny, for current and old
+          # versions. Being left out only removes the deny, it grants nothing. The SSO role needs a wildcard because its
+          # random suffix changes when the permission set is created again; us-east-2 is the Identity Center Region.
+          - Sid: DenyExceptionsReadExceptNamedReaders
+            Effect: Deny
+            Principal: "*"
+            Action:
+              - s3:GetObject
+              - s3:GetObjectVersion
+            Resource: !Sub ${DataBucket.Arn}/exceptions/*
+            Condition:
+              ArnNotLike:
+                aws:PrincipalArn:
+                  - !GetAtt ExceptionsRole.Arn
+                  - !Sub
+                    - arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-${R}-baseline-breakglass-org
+                    - R: !Join ["", !Split ["-", !Ref "AWS::Region"]]
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-reserved/sso.amazonaws.com/us-east-2/AWSReservedSSO_SecOps_*
+          # Integrity: only the publication role (real mode) and the same three administrative roles are left out of this
+          # deny. Being left out grants nothing. It does not affect the lifecycle rule.
+          - Sid: DenyWritesExceptPublisherAndAdministrators
+            Effect: Deny
+            Principal: "*"
+            Action:
+              - s3:PutObject
+              - s3:DeleteObject
+              - s3:DeleteObjectVersion
+              - s3:ReplicateObject
+              - s3:ReplicateDelete
+            Resource:
+              - !Sub ${DataBucket.Arn}/catalog/*
+              - !Sub ${DataBucket.Arn}/exceptions/*
+            Condition:
+              ArnNotLike:
+                aws:PrincipalArn:
+                  - !If [IsReal, !GetAtt PublishRole.Arn, !Ref "AWS::NoValue"]
+                  - !Sub
+                    - arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-${R}-baseline-breakglass-org
+                    - R: !Join ["", !Split ["-", !Ref "AWS::Region"]]
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-reserved/sso.amazonaws.com/us-east-2/AWSReservedSSO_SecOps_*
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt DataBucket.Arn
+              - !Sub ${DataBucket.Arn}/*
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  # ---------------------------------------------------------------- Alerts and cost
+  # Not encrypted: an alarm cannot publish with the AWS managed key and nothing confidential travels here.
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub ["sns-${R}-ctrlportal-alerts-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  AlertTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref AlertTopic
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowAlarms
+            Effect: Allow
+            Principal:
+              Service: cloudwatch.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref AlertTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref "AWS::AccountId"
+          - Sid: AllowBudget
+            Effect: Allow
+            Principal:
+              Service: budgets.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref AlertTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref "AWS::AccountId"
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: sns:Publish
+            Resource: !Ref AlertTopic
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  # The mailbox has to confirm it once.
+  AlertSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref AlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  CatalogSourceUnavailableFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref CatalogLogGroup
+      FilterPattern: '{ $.event = "source_unavailable" }'
+      MetricTransformations:
+        - MetricNamespace: !Ref "AWS::StackName"
+          MetricName: SourceUnavailable
+          MetricValue: "1"
+
+  ExceptionsSourceUnavailableFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref ExceptionsLogGroup
+      FilterPattern: '{ $.event = "source_unavailable" }'
+      MetricTransformations:
+        - MetricNamespace: !Ref "AWS::StackName"
+          MetricName: SourceUnavailable
+          MetricValue: "1"
+
+  ApiFailuresAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ["alrm-${R}-ctrlportal-api-5xx-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      AlarmDescription: The API answered 5xx three times or more in five minutes. See the function logs.
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Dimensions:
+        - Name: ApiId
+          Value: !Ref Api
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  ApiRequestsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ["alrm-${R}-ctrlportal-api-requests-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      AlarmDescription: More than 2000 API requests in one hour. See the access log of the API.
+      Namespace: AWS/ApiGateway
+      MetricName: Count
+      Dimensions:
+        - Name: ApiId
+          Value: !Ref Api
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 2000
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  DataSourceAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ["alrm-${R}-ctrlportal-data-source-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      AlarmDescription: A data source did not answer. See source_unavailable in the function logs.
+      Namespace: !Ref "AWS::StackName"
+      MetricName: SourceUnavailable
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  # The notices go through the alert topic: a new address then replaces the subscription, not the budget.
+  Budget:
+    Type: AWS::Budgets::Budget
+    DependsOn: AlertTopicPolicy
+    Properties:
+      Budget:
+        BudgetName: !Sub ["bdg-${R}-ctrlportal-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: 10
+          Unit: USD
+        CostFilters:
+          TagKeyValue:
+            - "user:project-name$nubesegura-controls-portal"
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: SNS
+              Address: !Ref AlertTopic
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: SNS
+              Address: !Ref AlertTopic
+      ResourceTags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+Outputs:
+  DistributionId:
+    Description: Distribution of the portal, parameter of the edge stack
+    Value: !Ref Distribution
+  DistributionDomainName:
+    Description: Address of the portal
+    Value: !GetAtt Distribution.DomainName
+  LoginDomain:
+    Description: login_domain of config.json
+    Value: !Sub ${LoginDomainPrefix}.auth.${AWS::Region}.amazoncognito.com
+  ClientId:
+    Description: client_id of config.json
+    Value: !Ref UserPoolClient
+  DataMode:
+    Description: data_mode of config.json
+    Value: !Ref DataMode
+  UserPoolId:
+    Description: For the audience of the SAML application (manual step)
+    Value: !Ref UserPool
