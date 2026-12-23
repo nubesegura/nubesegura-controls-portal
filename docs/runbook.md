@@ -1,0 +1,180 @@
+# Runbook - Controls Portal
+
+How to set up, deploy, roll back and rebuild the portal. Values in `<angle brackets>` are found in the AWS or GitHub
+console; never write them into this repository, an issue or a workflow log.
+
+| Stack | Region | Content |
+|---|---|---|
+| `stk-useast2-ctrlportal-app-org` | us-east-2 | Site, login, API, functions, data bucket, alarms, budget |
+| `stk-useast1-ctrlportal-edge-org` | us-east-1 | CloudFront access log and download alarm |
+
+The workflow `deploy` runs on every change of `main`. Its build job has no AWS access. Its deploy job waits for the
+approval of the environment `infra`, deploys both stacks, publishes the site and runs a smoke test.
+
+## Manual steps
+
+Do them in the order of this table. Needed before the first deployment: the accounts baseline is deployed in the
+account, and its permissions boundary allows the group lookup of the portal in the Identity Store.
+
+| Order | Step | Who and where | When |
+|---|---|---|---|
+| 1 | **M5** GitHub settings (below) | Owner, GitHub | Before the first push; the environment before the workflow reaches `main` |
+| 2 | **M1** Create the SAML application "Controls portal" (below) | Owner, IAM Identity Center console, signed in to the delegated administrator account, us-east-2 | Before the first deployment |
+| 3 | **M2** Assign the groups `SecOps`, `Developer-DEV`, `Developer-PR`, `CloudOps-DEV`, `CloudOps-PR`, `FinOps` and `Auditor` to the application | Same | With M1 |
+| 4 | **M3** Copy the metadata URL of the application into the secret `SAML_METADATA_URL` | Owner, GitHub | After M1 |
+| - | First deployment | Workflow | |
+| 5 | **M6** Confirm the two subscription emails | Owner, mailbox | Right after the first deployment |
+| 6 | **M4** Set the audience and the start URL of the application (below) | Same as M1 | After the first deployment, once |
+
+Until M4 is done the login does not work. That is expected.
+
+### M5 - GitHub settings
+
+- Environment `infra`: deployment branches limited to `main`, a required reviewer, administrators cannot bypass. Create
+  it before the workflow reaches `main`: a workflow that names a missing environment creates it without protection.
+- Secrets of the environment `infra`:
+
+  | Secret | Where the value comes from |
+  |---|---|
+  | `ROLE_ARN` | ARN of the deploy role of the accounts baseline in this account |
+  | `ALERT_EMAIL` | Mailbox that receives alarms and budget notices |
+  | `SAML_METADATA_URL` | Step M3 |
+  | `IDENTITY_STORE_ID` | IAM Identity Center, settings, identity source |
+  | `INSTANCE_KEY_ARN` | KMS key of the Identity Center instance |
+  | `GROUP_IDS` | One line of JSON that maps each of the seven group names to its group ID, without single quotes: `{"SecOps":"<id>", ...}` |
+  | `HOOKS_TABLE_KEY_ARN` | Real data only. ARN of the KMS key of the hooks exceptions table, `arn:aws:kms:<region>:<account-id>:key/<key-id>`. The owner of the hooks repository delivers it privately once the key exists |
+  | `PUBLISHER_SUBJECT` | Real data only. OIDC subject of the `main` branch that publishes with the publisher role, `repo:<org>@<org-id>/<repo>@<repo-id>:ref:refs/heads/main`. The owner of the rules repository delivers it |
+
+  The last two may be missing while `DataMode` is `sample`. Create them before the pull request that changes it to
+  `real`: without them that deployment stops before any change in AWS.
+
+- Secret of the repository: `CHECKOV_RULES_READ_TOKEN` (fine-grained token, only the rules repository, contents read,
+  with an expiry date).
+- No GitHub variables are needed.
+- First ruleset of `main`, without bypass: pull request required, no force push, no deletion, and these required status
+  checks: `python`, `frontend`, `iac` and `workflows` (workflow `ci`), `custom-rules-scan` (`infra-scan`),
+  `Template drift`, `pip-audit`, `gitleaks` and `Dependabot coverage` (`security-scan`). GitHub offers a check after its first run.
+  The deployment does not wait for the checks: this rule is what stops a merge with a failed one.
+  `custom-rules-scan` needs the rules token, which pull requests of Dependabot and forks do not get, so it fails there:
+  bring such an update in through a branch of this repository.
+- Second ruleset of `main`: review of the code owners.
+- Secret scanning with push protection. Approval for the workflows of every outside contributor. Allow only pinned actions.
+
+### M1 - SAML application
+
+- ACS URL: `https://<LoginDomainPrefix of parameters/org.json>.auth.us-east-2.amazoncognito.com/saml2/idpresponse`.
+- Audience: a provisional value; M4 replaces it.
+- Subject: the user name (`${user:preferredUsername}`), no other attribute.
+
+### M4 - Audience and start URL
+
+Both values are outputs of the application stack (CloudFormation console, tab Outputs).
+
+- Audience: `urn:amazon:cognito:sp:<UserPoolId>`.
+- Application start URL: `https://<DistributionDomainName>/`. The tile of the access portal then opens the site, which
+  starts the login itself.
+
+### M6 - Subscriptions
+
+In the SNS console, in us-east-2 and in us-east-1, the subscription of `sns-<region>-ctrlportal-alerts-org` must show
+**Confirmed**. While it is pending, alarms and budget notices are lost.
+
+## Normal deployment
+
+1. Merge the pull request into `main`.
+2. Approve the run of `deploy` in the environment `infra`.
+3. The run must end green. The smoke test checks that the site, `config.json` and `flutter_bootstrap.js` answer 200,
+   the site with its security headers, and that both API routes answer 401 without a token.
+4. Sign in and sign out once. Signing out must come back to `https://<DistributionDomainName>/?signed-out`. After the
+   first deployment, also check that an enabled user of one of the seven groups enters and that a disabled user does
+   not. If every request answers 503, look first for a denied `sso-directory` action in the CloudTrail events of the
+   function roles.
+5. Download the log of the run and search it for numbers of 12 digits: `grep -E '[0-9]{12}' <log files>`. Look at each
+   match (a commit hash can contain one). If it is an account ID, delete the run and correct the cause before the next
+   one.
+
+A file that a new build no longer has is kept until the following deployment, so that a page that is already open still
+finds it. A file that keeps its name is overwritten at once: an open page that loads it later gets the new version.
+
+## When a deployment fails
+
+The log shows the stack, its state, the logical IDs that failed and the kind of error. The reason is not printed, because
+it can contain account IDs: read it in the CloudFormation console, tab Events, in the Region of the stack.
+
+| State or symptom | What to do |
+|---|---|
+| Update rolled back (`UPDATE_ROLLBACK_COMPLETE`) | Correct the cause and merge again, or re-run the run |
+| `UPDATE_ROLLBACK_FAILED` | CloudFormation console, "Continue update rollback", then as above |
+| First creation failed (`ROLLBACK_COMPLETE` or `REVIEW_IN_PROGRESS`) | Delete the stack, correct the cause, re-run |
+| First creation ends in `ROLLBACK_FAILED` on the user pool | The pool has deletion protection. In the Cognito console check that it has no users, turn deletion protection off, then delete the stack. If the pool is still there, delete it too. Re-run |
+| Only the edge stack failed | The application stack stays. Correct the cause and re-run. If it was the first creation of the edge stack, delete that stack before |
+| Publishing the site or the smoke test failed | Re-run the failed jobs. After one day the build artifact is gone: re-run all jobs |
+
+A failed first creation removes its data bucket, user pool and audit log groups. They are kept only when a stack that
+was created successfully is deleted.
+
+With real data: the roles of the catalog and exceptions functions have no `s3:ListBucket`, so a document that was never
+published shows in their logs as `AccessDenied`, and the `data-source` alarm goes off and sends an email.
+Both are expected until its first publication; do not add `ListBucket`.
+
+## Rollback
+
+Revert the change with a pull request into `main` and approve the deployment. `main` then matches what runs.
+
+## Rebuild after the application stack was deleted
+
+Deleting the stack keeps the data bucket with its policy, the user pool, and the log groups
+`/aws/apigateway/apig-useast2-ctrlportal-org` and `/aws/lambda/fnc-useast2-ctrlportal-exceptions-org`. Their names are
+fixed or their identity matters, so a normal deployment cannot simply run again.
+
+To delete everything first: empty the site bucket (all versions), delete the edge stack, then delete the application
+stack.
+
+Then choose one:
+
+**Keep the users and the audit records (import).**
+
+1. Delete the bucket policy of the data bucket (S3 console). The deployment creates it again. Until then the bucket does
+   not deny reads of the exceptions or writes of the published data: do all the steps in one session.
+2. Make a temporary template from `templates/app.yaml` with only the resources `UserPool`, `DataBucket`, `ApiLogGroup` and
+   `ExceptionsLogGroup`, with their properties and deletion policies, and without the sections `Transform`,
+   `Parameters`, `Conditions` and `Outputs`. Do not commit it.
+3. In CloudFormation, create the stack `stk-useast2-ctrlportal-app-org` "with existing resources (import resources)" with
+   that template. Identifiers: the user pool ID, the bucket name and the two log group names.
+4. Re-run the workflow. It adds the rest to the imported stack.
+
+**Start clean** (loses the user identifiers that the audit records use): turn off the deletion protection of the pool and
+delete it, delete the policy of the data bucket, empty and delete the bucket, delete the two log groups, and re-run the
+workflow.
+
+After either one:
+
+- The site has a new address: update the application start URL (M4).
+- With a new user pool, update the audience too (M4).
+- The alert topics are new: confirm both emails again (M6).
+
+## Audit records
+
+CloudWatch Logs Insights, us-east-2.
+
+Reads and refusals of the exceptions, in `/aws/lambda/fnc-useast2-ctrlportal-exceptions-org`:
+
+```
+fields time, sub, result, reference
+| filter event = "access"
+| sort @timestamp desc
+```
+
+`sub` is the identifier of the user in the user pool: search it in the Cognito console to find the person. `reference`
+is the request ID that the page shows with an error.
+
+Requests rejected before a function (no token or a bad one), in `/aws/apigateway/apig-useast2-ctrlportal-org`:
+
+```
+fields time, route, status, sourceIp, requestId
+| filter status = "401"
+| sort @timestamp desc
+```
+
+`sourceIp` there is the address of CloudFront. The address of the client is in the CloudFront log, in us-east-1,
+`/aws/vendedlogs/cloudfront/ctrlportal-org`. Log groups keep 90 days.
