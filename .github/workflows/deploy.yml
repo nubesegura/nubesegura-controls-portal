@@ -1,0 +1,309 @@
+# Deploys main: the application stack, the edge stack and the site. Only the deploy job reaches AWS, from the
+# environment "infra". The logs are public: the output of every AWS and SAM command goes to a file that is never
+# printed or uploaded.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One deployment at a time, and one in progress is never cancelled.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  SAM_CLI_TELEMETRY: "0"
+  APP_STACK: stk-useast2-ctrlportal-app-org
+  EDGE_STACK: stk-useast1-ctrlportal-edge-org
+
+jobs:
+  # No id-token, no environment, no secret.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the toolchain versions
+        id: versions
+        run: bash scripts/ci_local.sh versions >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ steps.versions.outputs.python-version }}
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: ${{ steps.versions.outputs.flutter-version }}
+          channel: stable
+      # Every package is pinned with its hashes: what this job builds is what gets deployed.
+      - name: Install SAM
+        run: |
+          python -m pip install --require-hashes --only-binary :all: -r .github/deploy/requirements.txt
+      - run: bash scripts/ci_local.sh package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deploy-package
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: infra
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # Masks what a tool could print in another form than the secret itself.
+      - name: Mask private values
+        env:
+          ROLE_ARN: ${{ secrets.ROLE_ARN }}
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+          SAML_METADATA_URL: ${{ secrets.SAML_METADATA_URL }}
+          IDENTITY_STORE_ID: ${{ secrets.IDENTITY_STORE_ID }}
+          INSTANCE_KEY_ARN: ${{ secrets.INSTANCE_KEY_ARN }}
+          GROUP_IDS: ${{ secrets.GROUP_IDS }}
+          HOOKS_TABLE_KEY_ARN: ${{ secrets.HOOKS_TABLE_KEY_ARN }}
+          PUBLISHER_SUBJECT: ${{ secrets.PUBLISHER_SUBJECT }}
+        run: |
+          set -euo pipefail
+          mask() { if [[ -n $1 ]]; then printf '::add-mask::%s\n' "$1"; fi; }
+          for name in ROLE_ARN ALERT_EMAIL SAML_METADATA_URL IDENTITY_STORE_ID INSTANCE_KEY_ARN GROUP_IDS; do
+            if [[ -z ${!name} ]]; then echo "::error::The secret $name is missing"; exit 1; fi
+          done
+          mask "$(cut -d: -f5 <<<"$INSTANCE_KEY_ARN")"
+          mask "${INSTANCE_KEY_ARN##*/}"
+          mask "$(cut -d: -f5 <<<"$ROLE_ARN")"
+          mask "${SAML_METADATA_URL##*/}"
+          # Only the real mode needs these two, so they may be missing. An empty string is never masked.
+          for name in HOOKS_TABLE_KEY_ARN PUBLISHER_SUBJECT; do
+            if [[ ${!name} =~ [[:space:]] ]]; then
+              echo "::error::The secret $name has a space or a line break"
+              exit 1
+            fi
+            mask "${!name}"
+          done
+          mask "$(cut -d: -f5 <<<"$HOOKS_TABLE_KEY_ARN")"
+          mask "${HOOKS_TABLE_KEY_ARN##*/}"
+          if [[ $GROUP_IDS == *$'\n'* || $GROUP_IDS == *\'* ]] ||
+            ! ids="$(jq -er '.[]' <<<"$GROUP_IDS" 2>/dev/null)"; then
+            echo "::error::GROUP_IDS must be a JSON object in one line, without single quotes"
+            exit 1
+          fi
+          while IFS= read -r id; do mask "$id"; done <<<"$ids"
+      # Templates, parameters and samples come from this checkout, never from the artifact.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # The mode is public. Stops here, before any step that reaches AWS.
+      - name: Check the values of the real mode
+        env:
+          HOOKS_TABLE_KEY_ARN: ${{ secrets.HOOKS_TABLE_KEY_ARN }}
+          PUBLISHER_SUBJECT: ${{ secrets.PUBLISHER_SUBJECT }}
+        run: |
+          set -euo pipefail
+          mode="$(jq -er .DataMode parameters/org.json)"
+          if [[ $mode == real ]]; then
+            for name in HOOKS_TABLE_KEY_ARN PUBLISHER_SUBJECT; do
+              if [[ -z ${!name} ]]; then
+                echo "::error::The secret $name is missing and the real mode needs it"
+                exit 1
+              fi
+            done
+          fi
+      - name: Read the toolchain versions
+        id: versions
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash scripts/ci_local.sh versions >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ steps.versions.outputs.python-version }}
+      # Every package is pinned with its hashes: this job can request the deploy role.
+      - name: Install SAM
+        run: |
+          python -m pip install --require-hashes --only-binary :all: -r .github/deploy/requirements.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: deploy-package
+          path: ${{ runner.temp }}/artifact
+      # Only data is taken from it: the code that goes to Lambda and the files of the site. Nothing of it runs here.
+      - name: Take the backend and the site from the artifact
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/artifact"
+          found="$(find . -mindepth 1 -maxdepth 1 -printf '%P\n' | LC_ALL=C sort | tr '\n' ' ')"
+          if [[ $found != "site src " || "$(find src -mindepth 1 -maxdepth 1 -printf '%P\n')" != backend ]] ||
+            [[ -n "$(find . ! -type f ! -type d)" ]]; then
+            echo "::error::The artifact holds something else than src/backend and site"
+            exit 1
+          fi
+          cd "$GITHUB_WORKSPACE"
+          rm -rf src/backend
+          mv "$RUNNER_TEMP/artifact/src/backend" src/backend
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.ROLE_ARN }}
+          aws-region: us-east-2
+          mask-aws-account-id: true
+
+      - name: Deploy the application stack and the edge stack
+        env:
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+          SAML_METADATA_URL: ${{ secrets.SAML_METADATA_URL }}
+          IDENTITY_STORE_ID: ${{ secrets.IDENTITY_STORE_ID }}
+          INSTANCE_KEY_ARN: ${{ secrets.INSTANCE_KEY_ARN }}
+          GROUP_IDS: ${{ secrets.GROUP_IDS }}
+          HOOKS_TABLE_KEY_ARN: ${{ secrets.HOOKS_TABLE_KEY_ARN }}
+          PUBLISHER_SUBJECT: ${{ secrets.PUBLISHER_SUBJECT }}
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/deploy.log"
+          # Reasons and physical IDs can hold ARNs: only logical IDs, states and kinds of error are printed.
+          report() {
+            echo "::error::The deployment of $1 failed. Read the reason in the CloudFormation console."
+            grep -ohE '[A-Za-z]*(Error|Exception|Denied)[A-Za-z]*' "$log" | sort -u | head -n 10 || true
+            aws cloudformation describe-stacks --stack-name "$1" --region "$2" \
+              --query 'Stacks[0].StackStatus' --output text 2>/dev/null || true
+            aws cloudformation describe-stack-events --stack-name "$1" --region "$2" --max-items 40 \
+              --query "StackEvents[?contains(ResourceStatus,'FAILED')].[LogicalResourceId,ResourceStatus]" \
+              --output text 2>/dev/null || true
+            exit 1
+          }
+          output() {
+            jq -er --arg key "$1" '.[] | select(.OutputKey == $key) | .OutputValue' "$RUNNER_TEMP/outputs.json"
+          }
+          if ! bucket="$(aws ssm get-parameter --name /addons/org/sam-artifacts/bucket-name \
+            --query Parameter.Value --output text 2>"$log")"; then
+            echo "::error::The artifacts bucket of the accounts baseline cannot be read"
+            exit 1
+          fi
+          printf '::add-mask::%s\n' "$bucket"
+          public="$(jq -r 'to_entries[] | "\(.key)=\(.value | if type == "array" then join(",") else . end)"' \
+            parameters/org.json)"
+          mapfile -t public <<<"$public"
+          # A missing value is left out, never passed empty: SAM rejects "Key=". The first time, the template default
+          # applies; once the stack has a value, it keeps it.
+          private=()
+          if [[ -n $HOOKS_TABLE_KEY_ARN ]]; then private+=("HooksTableKeyArn=$HOOKS_TABLE_KEY_ARN"); fi
+          if [[ -n $PUBLISHER_SUBJECT ]]; then private+=("PublisherSubject=$PUBLISHER_SUBJECT"); fi
+
+          sam deploy --config-file "$PWD/samconfig.toml" --config-env app \
+            --template-file templates/app.yaml --s3-bucket "$bucket" --no-progressbar \
+            --parameter-overrides "${public[@]}" "AlertEmail=$ALERT_EMAIL" "SamlMetadataUrl=$SAML_METADATA_URL" \
+            "IdentityStoreId=$IDENTITY_STORE_ID" "InstanceKeyArn=$INSTANCE_KEY_ARN" "GroupIds='$GROUP_IDS'" \
+            "${private[@]}" \
+            >"$log" 2>&1 || report "$APP_STACK" us-east-2
+          echo "Application stack deployed"
+
+          aws cloudformation describe-stacks --stack-name "$APP_STACK" --query 'Stacks[0].Outputs' --output json \
+            >"$RUNNER_TEMP/outputs.json" 2>"$log" || report "$APP_STACK" us-east-2
+          distribution="$(output DistributionId)"
+          sam deploy --config-file "$PWD/samconfig.toml" --config-env edge \
+            --template-file templates/edge.yaml --no-progressbar \
+            --parameter-overrides "${public[@]}" "DistributionId=$distribution" \
+            "AlertEmail=$ALERT_EMAIL" >"$log" 2>&1 || report "$EDGE_STACK" us-east-1
+          echo "Edge stack deployed"
+
+      # Assets first, entry files last, then the invalidation. The files of the previous deployment are kept, so that
+      # an open page still finds them; anything older is removed.
+      - name: Publish the site
+        working-directory: ${{ runner.temp }}/artifact
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/site.log"
+          quiet() {
+            if ! "$@" >>"$log" 2>&1; then
+              echo "::error::Publishing the site failed at: $1 $2 $3"
+              exit 1
+            fi
+          }
+          output() {
+            jq -er --arg key "$1" '.[] | select(.OutputKey == $key) | .OutputValue' "$RUNNER_TEMP/outputs.json"
+          }
+          account="$(aws sts get-caller-identity --query Account --output text 2>>"$log")"
+          printf '::add-mask::%s\n' "$account"
+          bucket="bckt-useast2-ctrlportal-site-${account}-org"
+          distribution="$(output DistributionId)"
+          # Assigned first: a failure inside the arguments of a command would not stop the script.
+          domain="$(output LoginDomain)"
+          client="$(output ClientId)"
+          mode="$(output DataMode)"
+          if [[ -z $domain || -z $client || -z $mode ]]; then
+            echo "::error::An output that config.json needs is empty"
+            exit 1
+          fi
+          jq -n --arg domain "$domain" --arg client "$client" --arg mode "$mode" \
+            '{login_domain: $domain, client_id: $client, data_mode: $mode}' >site/config.json
+
+          manifest=deploy-manifest.txt
+          (cd site && find . -type f | sed 's|^\./||' | LC_ALL=C sort) >"$RUNNER_TEMP/current"
+          keys="$(aws s3api list-objects-v2 --bucket "$bucket" --output json 2>>"$log")"
+          jq -r '.Contents // [] | .[].Key' <<<"$keys" | LC_ALL=C sort >"$RUNNER_TEMP/stored"
+          : >"$RUNNER_TEMP/previous"
+          if grep -qxF "$manifest" "$RUNNER_TEMP/stored"; then
+            quiet aws s3 cp "s3://$bucket/$manifest" "$RUNNER_TEMP/previous" --only-show-errors
+          fi
+
+          quiet aws s3 sync site "s3://$bucket" --only-show-errors --exclude index.html --exclude config.json \
+            --exclude flutter_bootstrap.js --exclude '*.wasm'
+          quiet aws s3 cp site "s3://$bucket" --only-show-errors --recursive --exclude '*' --include '*.wasm' \
+            --content-type application/wasm
+          while read -r file type; do
+            quiet aws s3 cp "site/$file" "s3://$bucket/$file" --only-show-errors --content-type "$type" \
+              --cache-control no-cache
+          done <<'FILES'
+          flutter_bootstrap.js text/javascript
+          config.json application/json
+          index.html text/html
+          FILES
+          invalidation="$(aws cloudfront create-invalidation --distribution-id "$distribution" --paths '/*' \
+            --query Invalidation.Id --output text 2>>"$log")"
+          quiet aws cloudfront wait invalidation-completed --distribution-id "$distribution" --id "$invalidation"
+
+          LC_ALL=C sort -u "$RUNNER_TEMP/current" "$RUNNER_TEMP/previous" >"$RUNNER_TEMP/kept"
+          LC_ALL=C comm -23 "$RUNNER_TEMP/stored" "$RUNNER_TEMP/kept" | while IFS= read -r key; do
+            if [[ $key != "$manifest" ]]; then quiet aws s3 rm "s3://$bucket/$key" --only-show-errors; fi
+          done
+          quiet aws s3 cp "$RUNNER_TEMP/current" "s3://$bucket/$manifest" --only-show-errors \
+            --content-type text/plain
+          echo "Site published"
+
+      # Without a token: the site answers with its security headers and both routes refuse.
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          domain="$(jq -er '.[] | select(.OutputKey == "DistributionDomainName") | .OutputValue' \
+            "$RUNNER_TEMP/outputs.json")"
+          get() {
+            curl --silent --show-error --retry 5 --retry-delay 10 --retry-all-errors --max-time 30 \
+              --output /dev/null --dump-header "$RUNNER_TEMP/headers" --write-out '%{http_code}' "https://$domain$1"
+          }
+          expect() {
+            local status
+            status="$(get "$1")"
+            echo "GET $1: $status"
+            if [[ $status != "$2" ]]; then echo "::error::GET $1 answered $status, expected $2"; exit 1; fi
+          }
+          expect / 200
+          for header in strict-transport-security content-security-policy x-content-type-options x-frame-options \
+            referrer-policy; do
+            if ! grep -qi "^$header:" "$RUNNER_TEMP/headers"; then
+              echo "::error::The site answers without $header"
+              exit 1
+            fi
+          done
+          expect /config.json 200
+          expect /flutter_bootstrap.js 200
+          expect /api/catalog 401
+          expect /api/exceptions 401

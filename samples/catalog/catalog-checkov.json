@@ -1,0 +1,108 @@
+{
+  "sample": true,
+  "schema_version": "0.3",
+  "source": "checkov",
+  "published_at": "2026-01-15T12:00:00Z",
+  "records": [
+    {
+      "schema_version": "0.3",
+      "id": "SC-AWS-S3-001",
+      "title": "S3 buckets should block public access",
+      "description": "Checks that a bucket sets the four settings of its public access block.",
+      "prevents": "Objects of a bucket that become readable by anyone.",
+      "engines": [
+        "checkov"
+      ],
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "regions": [],
+      "security_hub": {
+        "control": "S3.8",
+        "severity": "HIGH"
+      },
+      "coverage": {
+        "cloudformation": true,
+        "terraform": true
+      },
+      "resources": {
+        "cloudformation": {
+          "type": "AWS::S3::Bucket",
+          "logical_id": "ExampleResource",
+          "required_properties": [
+            "PublicAccessBlockConfiguration"
+          ]
+        },
+        "terraform": {
+          "type": "aws_s3_bucket_public_access_block",
+          "logical_id": "example",
+          "required_properties": [
+            "block_public_acls"
+          ]
+        }
+      },
+      "examples": {
+        "cloudformation": {
+          "compliant": "ExampleResource:\n  Type: AWS::S3::Bucket\n  Properties:\n    PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}",
+          "non_compliant": "ExampleResource:\n  Type: AWS::S3::Bucket\n  Properties:\n    PublicAccessBlockConfiguration: {BlockPublicAcls: false}"
+        },
+        "terraform": {
+          "compliant": "resource \"aws_s3_bucket_public_access_block\" \"example\" {\n  block_public_acls = true\n  block_public_policy = true\n  ignore_public_acls = true\n  restrict_public_buckets = true\n}",
+          "non_compliant": "resource \"aws_s3_bucket_public_access_block\" \"example\" {\n  block_public_acls = false\n}"
+        }
+      },
+      "mode": {}
+    },
+    {
+      "schema_version": "0.3",
+      "id": "SC-AWS-S3-002",
+      "title": "S3 buckets should have versioning enabled",
+      "description": "Checks that the versioning of a bucket is enabled.",
+      "prevents": "Objects lost for good after an accidental deletion or overwrite.",
+      "engines": [
+        "checkov"
+      ],
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "regions": [],
+      "security_hub": {
+        "control": "S3.14",
+        "severity": "LOW"
+      },
+      "coverage": {
+        "cloudformation": true,
+        "terraform": true
+      },
+      "resources": {
+        "cloudformation": {
+          "type": "AWS::S3::Bucket",
+          "logical_id": "ExampleResource",
+          "required_properties": [
+            "VersioningConfiguration.Status"
+          ]
+        },
+        "terraform": {
+          "type": "aws_s3_bucket_versioning",
+          "logical_id": "example",
+          "required_properties": [
+            "versioning_configuration.status"
+          ]
+        }
+      },
+      "examples": {
+        "cloudformation": {
+          "compliant": "ExampleResource:\n  Type: AWS::S3::Bucket\n  Properties:\n    VersioningConfiguration: {Status: Enabled}",
+          "non_compliant": "ExampleResource:\n  Type: AWS::S3::Bucket\n  Properties:\n    VersioningConfiguration: {Status: Suspended}"
+        },
+        "terraform": {
+          "compliant": "resource \"aws_s3_bucket_versioning\" \"example\" {\n  versioning_configuration {\n    status = \"Enabled\"\n  }\n}",
+          "non_compliant": "resource \"aws_s3_bucket_versioning\" \"example\" {\n  versioning_configuration {\n    status = \"Suspended\"\n  }\n}"
+        }
+      },
+      "mode": {}
+    }
+  ]
+}

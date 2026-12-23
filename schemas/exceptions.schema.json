@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Exceptions of one source, one envelope (contract v0.3)",
+  "description": "Hook exceptions are read live and need no publication date; the Checkov copy does.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "source",
+    "records"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "0.3"
+    },
+    "source": {
+      "enum": [
+        "hook",
+        "checkov"
+      ]
+    },
+    "published_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"
+    },
+    "records": {
+      "type": "array"
+    }
+  },
+  "if": {
+    "properties": {
+      "source": {
+        "const": "hook"
+      }
+    },
+    "required": [
+      "source"
+    ]
+  },
+  "then": {
+    "properties": {
+      "records": {
+        "items": {
+          "$ref": "#/$defs/hook_record"
+        }
+      }
+    }
+  },
+  "else": {
+    "required": [
+      "published_at"
+    ],
+    "properties": {
+      "records": {
+        "items": {
+          "$ref": "#/$defs/checkov_record"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "hook_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "control_id",
+        "reason",
+        "expires_on",
+        "account_id",
+        "region",
+        "stack_name",
+        "scope",
+        "created_at",
+        "created_by"
+      ],
+      "properties": {
+        "source": {
+          "const": "hook"
+        },
+        "control_id": {
+          "type": "string",
+          "pattern": "^SC-AWS-[A-Z0-9]+-\\d{3}$"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expires_on": {
+          "type": "string",
+          "format": "date"
+        },
+        "account_id": {
+          "type": "string",
+          "pattern": "^\\d{12}$"
+        },
+        "region": {
+          "type": "string",
+          "pattern": "^[a-z]{2}(-[a-z]+)+-\\d$"
+        },
+        "stack_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope": {
+          "enum": [
+            "resource",
+            "stack"
+          ]
+        },
+        "logical_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "created_at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"
+        },
+        "created_by": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "if": {
+        "properties": {
+          "scope": {
+            "const": "resource"
+          }
+        },
+        "required": [
+          "scope"
+        ]
+      },
+      "then": {
+        "required": [
+          "logical_id"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "logical_id"
+          ]
+        }
+      }
+    },
+    "checkov_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "control_id",
+        "reason",
+        "expires_on",
+        "repo",
+        "branch"
+      ],
+      "properties": {
+        "source": {
+          "const": "checkov"
+        },
+        "control_id": {
+          "type": "string",
+          "pattern": "^SC-AWS-[A-Z0-9]+-\\d{3}$"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expires_on": {
+          "type": "string",
+          "format": "date"
+        },
+        "repo": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1
+        },
+        "resource": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

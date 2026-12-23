@@ -1,0 +1,6 @@
+{
+  "DataMode": "sample",
+  "LoginDomainPrefix": "nubesegura-ctrlportal-org",
+  "BlockedCountries": ["CN", "RU", "KP", "BY", "IR", "SY"],
+  "DownloadThresholdBytes": 2147483648
+}

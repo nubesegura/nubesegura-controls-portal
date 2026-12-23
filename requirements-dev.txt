@@ -1,0 +1,15 @@
+# Versions of the local and CI checks (Python 3.14). Flutter and Python versions are in scripts/ci_local.sh.
+# cfn-lint is coupled to aws-sam-cli, which pins its range: move both together.
+ruff==0.17.6
+mypy==2.4.1
+import-linter==2.16
+pytest==9.2.0
+pytest-cov==7.1.0
+pytest-timeout==2.4.0
+jsonschema==4.26.0
+types-jsonschema==4.26.0.20261006
+aws-sam-cli==1.174.1
+cfn-lint==1.58.0
+actionlint-py==1.7.12.25
+shellcheck-py==0.11.0.1
+-r src/backend/requirements.in
