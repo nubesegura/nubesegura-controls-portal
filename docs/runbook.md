@@ -8,8 +8,12 @@ console; never write them into this repository, an issue or a workflow log.
 | `stk-useast2-ctrlportal-app-org` | us-east-2 | Site, login, API, functions, data bucket, alarms, budget |
 | `stk-useast1-ctrlportal-edge-org` | us-east-1 | CloudFront access log and download alarm |
 
-The workflow `deploy` runs on every change of `main`. Its build job has no AWS access. Its deploy job waits for the
-approval of the environment `infra`, deploys both stacks, publishes the site and runs a smoke test.
+Two workflows deploy, and only on `main`:
+
+- `deploy` runs on every change of `main`. Its build job has no AWS access. Its plan job creates the change sets of both
+  stacks, shows what they would change and **executes nothing**.
+- `apply` is started by hand with the plan shown by `deploy`. It executes those change sets, publishes the site from the
+  artifact of the same `deploy` run and runs the smoke test.
 
 ## Manual steps
 
@@ -22,7 +26,7 @@ account, and its permissions boundary allows the group lookup of the portal in t
 | 2 | **M1** Create the SAML application "Controls portal" (below) | Owner, IAM Identity Center console, signed in to the delegated administrator account, us-east-2 | Before the first deployment |
 | 3 | **M2** Assign the groups `SecOps`, `Developer-DEV`, `Developer-PR`, `CloudOps-DEV`, `CloudOps-PR`, `FinOps` and `Auditor` to the application | Same | With M1 |
 | 4 | **M3** Copy the metadata URL of the application into the secret `SAML_METADATA_URL` | Owner, GitHub | After M1 |
-| - | First deployment | Workflow | |
+| - | First deployment (below) | `deploy`, then `apply` | |
 | 5 | **M6** Confirm the two subscription emails | Owner, mailbox | Right after the first deployment |
 | 6 | **M4** Set the audience and the start URL of the application (below) | Same as M1 | After the first deployment, once |
 
@@ -30,8 +34,9 @@ Until M4 is done the login does not work. That is expected.
 
 ### M5 - GitHub settings
 
-- Environment `infra`: deployment branches limited to `main`, a required reviewer, administrators cannot bypass. Create
-  it before the workflow reaches `main`: a workflow that names a missing environment creates it without protection.
+- Environment `infra`: deployment branches limited to `main`, administrators cannot bypass, **no required reviewer**:
+  starting `apply` is the approval. Create it before the workflows reach `main`: a workflow that names a missing
+  environment creates it without protection.
 - Secrets of the environment `infra`:
 
   | Secret | Where the value comes from |
@@ -82,16 +87,40 @@ In the SNS console, in us-east-2 and in us-east-1, the subscription of `sns-<reg
 ## Normal deployment
 
 1. Merge the pull request into `main`.
-2. Approve the run of `deploy` in the environment `infra`.
-3. The run must end green. The smoke test checks that the site, `config.json` and `flutter_bootstrap.js` answer 200,
-   the site with its security headers, and that both API routes answer 401 without a token.
-4. Sign in and sign out once. Signing out must come back to `https://<DistributionDomainName>/?signed-out`. After the
+2. Open the summary of the run of `deploy`. For each stack it lists the logical ID, type, action and replacement of every
+   change. Read every row marked **DELETED**, **REPLACED** or **MAY BE REPLACED** before going on. The values of the
+   changes are not shown: see them in the CloudFormation console, tab Change sets.
+3. Actions, workflow `apply`, "Run workflow" on `main`, with the plan shown at the end of that summary
+   (`plan-<commit SHA>-<run number>-<attempt>`). Do it within 7 days, while the artifact of `deploy` exists. A run
+   without changes in the stacks is applied the same way: it publishes the site.
+4. The run of `apply` must end green. The smoke test checks that the site, `config.json` and `flutter_bootstrap.js`
+   answer 200, the site with its security headers, and that both API routes answer 401 without a token.
+5. Sign in and sign out once. Signing out must come back to `https://<DistributionDomainName>/?signed-out`. After the
    first deployment, also check that an enabled user of one of the seven groups enters and that a disabled user does
    not. If every request answers 503, look first for a denied `sso-directory` action in the CloudTrail events of the
    function roles.
-5. Download the log of the run and search it for numbers of 12 digits: `grep -E '[0-9]{12}' <log files>`. Look at each
-   match (a commit hash can contain one). If it is an account ID, delete the run and correct the cause before the next
-   one.
+6. Download the logs of both runs and search them for numbers of 12 digits: `grep -E '[0-9]{12}' <log files>`. Look at
+   each match (a commit hash can contain one). If it is an account ID, delete the run and correct the cause before the
+   next one.
+
+`apply` refuses a plan when `main` has moved, when there is a newer run of `deploy`, when that run did not succeed or
+when a change set is no longer there (executed or replaced). Run `deploy` again ("Run workflow" on `main`, or "Re-run
+all jobs" if it is the newest run) and apply the new plan.
+
+Both workflows share one queue with room for one waiting run: a newer one replaces it. An `apply` in the queue can
+cancel a pending `deploy`, and the other way round. Start the cancelled one again.
+
+### First deployment
+
+The edge stack needs an output of the application stack, so it cannot be planned while that one does not exist.
+
+1. `deploy` creates the change set of the application stack. The summary says "FIRST DEPLOYMENT" for the edge stack and
+   lists its resources. The application stack shows as `REVIEW_IN_PROGRESS` until `apply`.
+2. Run `apply`. It creates the application stack, then creates the change set of the edge stack and executes it at once,
+   publishes the site and runs the smoke test.
+3. Continue with M6 and M4.
+
+An edge stack that failed or is missing later is planned and reviewed as usual.
 
 A file that a new build no longer has is kept until the following deployment, so that a page that is already open still
 finds it. A file that keeps its name is overwritten at once: an open page that loads it later gets the new version.
@@ -103,12 +132,14 @@ it can contain account IDs: read it in the CloudFormation console, tab Events, i
 
 | State or symptom | What to do |
 |---|---|
-| Update rolled back (`UPDATE_ROLLBACK_COMPLETE`) | Correct the cause and merge again, or re-run the run |
+| Update rolled back (`UPDATE_ROLLBACK_COMPLETE`) | Correct the cause and merge, or run `deploy` again; then `apply` |
 | `UPDATE_ROLLBACK_FAILED` | CloudFormation console, "Continue update rollback", then as above |
-| First creation failed (`ROLLBACK_COMPLETE` or `REVIEW_IN_PROGRESS`) | Delete the stack, correct the cause, re-run |
-| First creation ends in `ROLLBACK_FAILED` on the user pool | The pool has deletion protection. In the Cognito console check that it has no users, turn deletion protection off, then delete the stack. If the pool is still there, delete it too. Re-run |
-| Only the edge stack failed | The application stack stays. Correct the cause and re-run. If it was the first creation of the edge stack, delete that stack before |
-| Publishing the site or the smoke test failed | Re-run the failed jobs. After one day the build artifact is gone: re-run all jobs |
+| First creation failed (`ROLLBACK_COMPLETE`) | Delete the stack, correct the cause, run `deploy` again, then `apply` |
+| `REVIEW_IN_PROGRESS` | A first change set that was not executed. Nothing to clean: apply it, or run `deploy` again |
+| First creation ends in `ROLLBACK_FAILED` on the user pool | The pool has deletion protection. In the Cognito console check that it has no users, turn deletion protection off, then delete the stack. If the pool is still there, delete it too. Run `deploy`, then `apply` |
+| Only the edge stack failed | The application stack stays. Correct the cause, run `deploy` again, then `apply`. If it was the first creation of the edge stack, delete that stack before |
+| "The distribution changed after the edge stack was planned" | Run `deploy` again, then `apply` |
+| Publishing the site or the smoke test failed | Run `deploy` again, then `apply`: the executed change sets are gone |
 
 A failed first creation removes its data bucket, user pool and audit log groups. They are kept only when a stack that
 was created successfully is deleted.
@@ -119,7 +150,8 @@ Both are expected until its first publication; do not add `ListBucket`.
 
 ## Rollback
 
-Revert the change with a pull request into `main` and approve the deployment. `main` then matches what runs.
+Revert the change with a pull request into `main`, then `apply` the plan of the new `deploy` run. `main` then matches
+what runs. An older plan cannot be applied.
 
 ## Rebuild after the application stack was deleted
 
@@ -141,11 +173,12 @@ Then choose one:
    `Parameters`, `Conditions` and `Outputs`. Do not commit it.
 3. In CloudFormation, create the stack `stk-useast2-ctrlportal-app-org` "with existing resources (import resources)" with
    that template. Identifiers: the user pool ID, the bucket name and the two log group names.
-4. Re-run the workflow. It adds the rest to the imported stack.
+4. Run `deploy`, then `apply`. They add the rest to the imported stack. If the edge stack still exists, `apply` stops
+   after the application stack: run both again.
 
 **Start clean** (loses the user identifiers that the audit records use): turn off the deletion protection of the pool and
-delete it, delete the policy of the data bucket, empty and delete the bucket, delete the two log groups, and re-run the
-workflow.
+delete it, delete the policy of the data bucket, empty and delete the bucket, delete the two log groups, then run `deploy`
+and `apply`.
 
 After either one:
 

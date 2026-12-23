@@ -47,4 +47,6 @@ def test_the_installs_and_sam_build_keep_the_hash_options() -> None:
 
     assert re.search(r"^ *PIP_REQUIRE_HASHES=1 PIP_ONLY_BINARY=:all: \\\n +sam build ", script, re.MULTILINE)
     assert len(installs) == 2
+    # apply installs nothing: it uses the aws CLI of the runner.
+    assert "pip install" not in (ROOT / ".github/workflows/apply.yml").read_text(encoding="utf-8")
     assert all("--require-hashes --only-binary :all:" in line for line in installs)

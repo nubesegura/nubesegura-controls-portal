@@ -1,9 +1,5 @@
-# No bucket, account ID or secret here. The deploy workflow adds --s3-bucket (from the parameter of the accounts
-# baseline) and passes --parameter-overrides. SAM does not read JSON parameter files, so the public values of
-# parameters/org.json are turned into Key=Value arguments, followed by each private value:
-#   mapfile -t public < <(jq -r 'to_entries[] | "\(.key)=\(.value | if type == "array" then join(",") else . end)"' parameters/org.json)
-#   sam deploy --config-env app ... --parameter-overrides "${public[@]}" "AlertEmail=$ALERT_EMAIL" ... "GroupIds='$GROUP_IDS'"
-# GroupIds is one line of JSON and needs those single quotes: without them SAM cuts it at the first brace.
+# No bucket, account ID or secret here. The workflows do not run "sam deploy": scripts/changesets.sh creates change
+# sets and takes from the deploy sections the stack names, the S3 prefix, the capabilities and the tags.
 version = 0.1
 
 [app.build.parameters]
@@ -16,13 +12,10 @@ region = "us-east-2"
 lint = true
 
 [app.deploy.parameters]
-template_file = ".aws-sam/build-app/template.yaml"
 stack_name = "stk-useast2-ctrlportal-app-org"
 region = "us-east-2"
 capabilities = "CAPABILITY_NAMED_IAM"
 s3_prefix = "nubesegura-controls-portal/app"
-confirm_changeset = false
-fail_on_empty_changeset = false
 tags = "team-owner=nube-segura project-name=nubesegura-controls-portal app-name=controls-portal repo-name=nubesegura-controls-portal env-type=org"
 
 [edge.build.parameters]
@@ -35,10 +28,7 @@ region = "us-east-1"
 lint = true
 
 [edge.deploy.parameters]
-template_file = ".aws-sam/build-edge/template.yaml"
 stack_name = "stk-useast1-ctrlportal-edge-org"
 region = "us-east-1"
 s3_prefix = "nubesegura-controls-portal/edge"
-confirm_changeset = false
-fail_on_empty_changeset = false
 tags = "team-owner=nube-segura project-name=nubesegura-controls-portal app-name=controls-portal repo-name=nubesegura-controls-portal env-type=org"
