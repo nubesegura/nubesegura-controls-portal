@@ -1,0 +1,169 @@
+# Executes the change sets of ONE plan of the workflow `deploy`, then publishes the site from the artifact of that same
+# run and runs the smoke test. Started only by the owner, with the plan shown by the deploy run. The logs, the summary
+# and the artifacts are public: nothing private is printed.
+name: apply
+
+on:
+  workflow_dispatch:
+    inputs:
+      plan:
+        description: Plan shown by the deploy run (plan-<commit SHA>-<run number>-<attempt>)
+        required: true
+        type: string
+
+permissions: {}
+
+# Shared with deploy: one at a time, and one in progress is never cancelled.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: infra
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # Both checks run before anything asks for AWS credentials.
+      - name: Check the plan
+        env:
+          PLAN: ${{ inputs.plan }}
+        run: bash scripts/changesets.sh require_plan_id "$PLAN"
+      - name: Find the deploy run of the plan
+        id: run
+        env:
+          PLAN: ${{ inputs.plan }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/changesets.sh check_run "$PLAN"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: deploy-plan
+          path: ${{ runner.temp }}/plan
+          run-id: ${{ steps.run.outputs.run-id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: deploy-package
+          path: ${{ runner.temp }}/artifact
+          run-id: ${{ steps.run.outputs.run-id }}
+          github-token: ${{ github.token }}
+      - name: Check the artifact
+        run: bash scripts/changesets.sh check_artifact "$RUNNER_TEMP/artifact"
+      - name: Mask private values
+        env:
+          ROLE_ARN: ${{ secrets.ROLE_ARN }}
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+        run: bash scripts/changesets.sh mask ROLE_ARN ALERT_EMAIL
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.ROLE_ARN }}
+          aws-region: us-east-2
+          mask-aws-account-id: true
+      # The email is for the edge change set of the first deployment only.
+      - name: Execute the change sets
+        env:
+          PLAN: ${{ inputs.plan }}
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+        run: bash scripts/changesets.sh apply "$PLAN"
+
+      # Assets first, entry files last, then the invalidation. The files of the previous deployment are kept, so that
+      # an open page still finds them; anything older is removed.
+      - name: Publish the site
+        working-directory: ${{ runner.temp }}/artifact
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/site.log"
+          quiet() {
+            if ! "$@" >>"$log" 2>&1; then
+              echo "::error::Publishing the site failed at: $1 $2 $3"
+              exit 1
+            fi
+          }
+          output() {
+            jq -er --arg key "$1" '.[] | select(.OutputKey == $key) | .OutputValue' "$RUNNER_TEMP/outputs.json"
+          }
+          account="$(aws sts get-caller-identity --query Account --output text 2>>"$log")"
+          printf '::add-mask::%s\n' "$account"
+          bucket="bckt-useast2-ctrlportal-site-${account}-org"
+          distribution="$(output DistributionId)"
+          # Assigned first: a failure inside the arguments of a command would not stop the script.
+          domain="$(output LoginDomain)"
+          client="$(output ClientId)"
+          mode="$(output DataMode)"
+          if [[ -z $domain || -z $client || -z $mode ]]; then
+            echo "::error::An output that config.json needs is empty"
+            exit 1
+          fi
+          jq -n --arg domain "$domain" --arg client "$client" --arg mode "$mode" \
+            '{login_domain: $domain, client_id: $client, data_mode: $mode}' >site/config.json
+
+          manifest=deploy-manifest.txt
+          (cd site && find . -type f | sed 's|^\./||' | LC_ALL=C sort) >"$RUNNER_TEMP/current"
+          keys="$(aws s3api list-objects-v2 --bucket "$bucket" --output json 2>>"$log")"
+          jq -r '.Contents // [] | .[].Key' <<<"$keys" | LC_ALL=C sort >"$RUNNER_TEMP/stored"
+          : >"$RUNNER_TEMP/previous"
+          if grep -qxF "$manifest" "$RUNNER_TEMP/stored"; then
+            quiet aws s3 cp "s3://$bucket/$manifest" "$RUNNER_TEMP/previous" --only-show-errors
+          fi
+
+          quiet aws s3 sync site "s3://$bucket" --only-show-errors --exclude index.html --exclude config.json \
+            --exclude flutter_bootstrap.js --exclude '*.wasm'
+          quiet aws s3 cp site "s3://$bucket" --only-show-errors --recursive --exclude '*' --include '*.wasm' \
+            --content-type application/wasm
+          while read -r file type; do
+            quiet aws s3 cp "site/$file" "s3://$bucket/$file" --only-show-errors --content-type "$type" \
+              --cache-control no-cache
+          done <<'FILES'
+          flutter_bootstrap.js text/javascript
+          config.json application/json
+          index.html text/html
+          FILES
+          invalidation="$(aws cloudfront create-invalidation --distribution-id "$distribution" --paths '/*' \
+            --query Invalidation.Id --output text 2>>"$log")"
+          quiet aws cloudfront wait invalidation-completed --distribution-id "$distribution" --id "$invalidation"
+
+          LC_ALL=C sort -u "$RUNNER_TEMP/current" "$RUNNER_TEMP/previous" >"$RUNNER_TEMP/kept"
+          LC_ALL=C comm -23 "$RUNNER_TEMP/stored" "$RUNNER_TEMP/kept" | while IFS= read -r key; do
+            if [[ $key != "$manifest" ]]; then quiet aws s3 rm "s3://$bucket/$key" --only-show-errors; fi
+          done
+          quiet aws s3 cp "$RUNNER_TEMP/current" "s3://$bucket/$manifest" --only-show-errors \
+            --content-type text/plain
+          echo "Site published"
+
+      # Without a token: the site answers with its security headers and both routes refuse.
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          domain="$(jq -er '.[] | select(.OutputKey == "DistributionDomainName") | .OutputValue' \
+            "$RUNNER_TEMP/outputs.json")"
+          get() {
+            curl --silent --show-error --retry 5 --retry-delay 10 --retry-all-errors --max-time 30 \
+              --output /dev/null --dump-header "$RUNNER_TEMP/headers" --write-out '%{http_code}' "https://$domain$1"
+          }
+          expect() {
+            local status
+            status="$(get "$1")"
+            echo "GET $1: $status"
+            if [[ $status != "$2" ]]; then echo "::error::GET $1 answered $status, expected $2"; exit 1; fi
+          }
+          expect / 200
+          for header in strict-transport-security content-security-policy x-content-type-options x-frame-options \
+            referrer-policy; do
+            if ! grep -qi "^$header:" "$RUNNER_TEMP/headers"; then
+              echo "::error::The site answers without $header"
+              exit 1
+            fi
+          done
+          expect /config.json 200
+          expect /flutter_bootstrap.js 200
+          expect /api/catalog 401
+          expect /api/exceptions 401
