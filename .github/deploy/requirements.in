@@ -1,4 +1,4 @@
 # Tools of the build and deploy jobs, locked with hashes in requirements.txt. Keep the version equal to
 # requirements-dev.txt.
 # Regenerate, on Linux with Python 3.14: pip-compile --generate-hashes --allow-unsafe --strip-extras requirements.in
-aws-sam-cli==1.174.1
+aws-sam-cli==1.175.0

@@ -18,13 +18,13 @@ attrs==26.1.0 \
     # via
     #   jsonschema
     #   referencing
-aws-lambda-builders==1.71.0 \
-    --hash=sha256:001f1501bd4ec5bab104ea2491d6c3fabeb922ddfcc0fe5a28ded9a76d6e3895 \
-    --hash=sha256:d904e1a21c172398eba74d15a9723273751d975fd5a83b36112f0a47f60cf275
+aws-lambda-builders==1.72.0 \
+    --hash=sha256:3ffd826f7f9c665e3aaa887ce445a35fd30bedf8d5e60c3013477852c8595339 \
+    --hash=sha256:bb76a4f3a79f04e0cd6c0dee38f05efba59383d9e29ca883073ac478720ca44a
     # via aws-sam-cli
-aws-sam-cli==1.174.1 \
-    --hash=sha256:4238a10eed38ebb9c8b145551225fe8b026862ecd4ef7226ed3d52d473348c0e \
-    --hash=sha256:efa3a80a6268d7ca621d20ba5da315061fdf24e08f0a798d1a1309265753fbe4
+aws-sam-cli==1.175.0 \
+    --hash=sha256:00839df4eb125f2676c04729e72917aec3ae07c76f58eedde341489b3978cfc2 \
+    --hash=sha256:389069390d6641fa545d91198dfddf096a6c9f64997c575dc3dca987794107e3
     # via -r requirements.in
 aws-sam-translator==1.118.0 \
     --hash=sha256:117885ba599c6f890c3a5ed20d80dde2a2a3b8c5a784fa58fdccd8ae822f34ef \
@@ -1304,9 +1304,9 @@ tzdata==2026.6 \
     --hash=sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec \
     --hash=sha256:85d2cd9c09f81f0bb29db27759fc83af4f1e620efb814f8c5bf8b4cc4feece6d
     # via arrow
-tzlocal==5.4.4 \
-    --hash=sha256:8dbb8660838688a7b6ba4fed31d18dedf842afb4d47ca050d6d891c2c15f3be4 \
-    --hash=sha256:aae09f0126a8a86fa736be266eb4a471380d26a0de3bc14844e7821fee3e2a15
+tzlocal==5.4.5 \
+    --hash=sha256:ba976898bad27945178c9ca25c222c19e322b30c10342b9f40b46714f70d2d5f \
+    --hash=sha256:ecab534f6d65d9deb4c4ea52c121ab6dd5958e9b878e71dcb102578269752454
     # via
     #   aws-sam-cli
     #   dateparser
