@@ -1,4 +1,6 @@
 {
+  "SiteDomainName": "controls.nube-segura.com",
+  "AddressStage": "prepare",
   "DataMode": "sample",
   "LoginDomainPrefix": "nubesegura-ctrlportal-org",
   "BlockedCountries": ["CN", "RU", "KP", "BY", "IR", "SY"],

@@ -117,7 +117,8 @@ parameters() { # parameters <app|edge> <CREATE|UPDATE>
       + ({AlertEmail: $ENV.ALERT_EMAIL, SamlMetadataUrl: $ENV.SAML_METADATA_URL,
           IdentityStoreId: $ENV.IDENTITY_STORE_ID, InstanceKeyArn: $ENV.INSTANCE_KEY_ARN, GroupIds: $ENV.GROUP_IDS,
           HooksTableKeyArn: $ENV.HOOKS_TABLE_KEY_ARN, PublisherSubject: $ENV.PUBLISHER_SUBJECT,
-          DistributionId: $ENV.DISTRIBUTION_ID} | with_entries(select((.value // "") != "")))) as $values
+          DistributionId: $ENV.DISTRIBUTION_ID, SiteCertificateArn: $ENV.SITE_CERTIFICATE_ARN}
+          | with_entries(select((.value // "") != "")))) as $values
     | [$declared[] as $key
         | if $values[$key] then {ParameterKey: $key, ParameterValue: $values[$key]}
           elif ($stored | index($key)) then {ParameterKey: $key, UsePreviousValue: true}
@@ -176,6 +177,27 @@ show_changes() { # show_changes <app|edge>
   fi
 }
 
+output_of() { jq -r --arg key "$1" '(. // [])[] | select(.OutputKey == $key) | .OutputValue'; }
+
+# Absent is only: no edge stack, or no such output. Only the stage "prepare" goes on without the certificate: after it,
+# the application stack would keep an old ARN, which NoEcho hides. A failed read stops the plan.
+export_site_certificate() {
+  local state outputs
+  SITE_CERTIFICATE_ARN=""
+  state="$(stack_state edge)" || exit 1
+  if [[ $state != NONE && $state != REVIEW_IN_PROGRESS ]]; then
+    outputs="$(cfn edge describe-stacks --query 'Stacks[0].Outputs' --output json 2>"$RUNNER_TEMP/aws.log")" ||
+      die "The certificate of the site cannot be read"
+    SITE_CERTIFICATE_ARN="$(output_of SiteCertificateArn <<<"$outputs")"
+  fi
+  if [[ -n $SITE_CERTIFICATE_ARN ]]; then
+    echo "::add-mask::$SITE_CERTIFICATE_ARN"
+  elif [[ $(jq -r .AddressStage "$ROOT/parameters/org.json") != prepare ]]; then
+    die "The edge stack gives no certificate of the site: AddressStage must be prepare"
+  fi
+  export SITE_CERTIFICATE_ARN
+}
+
 distribution_of_app() {
   jq -er '.[] | select(.OutputKey == "DistributionId") | .OutputValue' "$RUNNER_TEMP/outputs.json"
 }
@@ -185,6 +207,7 @@ plan() {
   local prefix capabilities type state CHANGES DISTRIBUTION_ID=""
   cd "$ROOT"
   require_plan_id "$id"
+  export_site_certificate
   bucket="$(aws ssm get-parameter --name /addons/org/sam-artifacts/bucket-name --region "$APP_REGION" \
     --query Parameter.Value --output text 2>"$RUNNER_TEMP/aws.log")" ||
     die "The artifacts bucket of the accounts baseline cannot be read"
@@ -212,8 +235,7 @@ plan() {
     cfn app describe-stacks --query 'Stacks[0].Outputs' --output json >"$RUNNER_TEMP/outputs.json" \
       2>"$RUNNER_TEMP/aws.log" || report app
     # Empty for a stack without outputs, as the import of the runbook leaves it.
-    DISTRIBUTION_ID="$(jq -r '(. // [])[] | select(.OutputKey == "DistributionId") | .OutputValue' \
-      "$RUNNER_TEMP/outputs.json")"
+    DISTRIBUTION_ID="$(output_of DistributionId <"$RUNNER_TEMP/outputs.json")"
   fi
   state="$(stack_state edge)" || exit 1
   if [[ -n $DISTRIBUTION_ID ]]; then
@@ -282,6 +304,12 @@ execute_change_set() { # execute_change_set <app|edge> <plan>
   echo "Stack of $1 deployed"
 }
 
+# Against accidental deletion, set on every apply. A refusal ends it in red.
+protect() { # protect <app|edge>
+  cfn "$1" update-termination-protection --enable-termination-protection >/dev/null 2>"$RUNNER_TEMP/aws.log" ||
+    report "$1"
+}
+
 # Executes the change sets of one plan and leaves the outputs of the application stack in outputs.json.
 apply() { # apply <plan>
   local record="$RUNNER_TEMP/plan/plan.json" app edge state used distribution CHANGES
@@ -303,6 +331,7 @@ apply() { # apply <plan>
   fi
   cfn app describe-stacks --query 'Stacks[0].Outputs' --output json >"$RUNNER_TEMP/outputs.json" \
     2>"$RUNNER_TEMP/aws.log" || report app
+  protect app
   distribution="$(distribution_of_app)"
 
   if [[ $edge == after-app ]]; then
@@ -314,6 +343,7 @@ apply() { # apply <plan>
       show_changes edge
       execute_change_set edge "$1"
     fi
+    protect edge
     return 0
   fi
   # The edge stack was planned with the distribution of that moment.
@@ -327,6 +357,7 @@ apply() { # apply <plan>
   [[ $used == "$distribution" ]] ||
     die "The distribution changed after the edge stack was planned: run deploy again, then apply"
   [[ $edge != changes ]] || execute_change_set edge "$1"
+  protect edge
 }
 
 "$@"

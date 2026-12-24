@@ -59,10 +59,15 @@ else:
             print(stack["parameters"]["DistributionId"])
         elif "ParameterKey" in query:
             print(json.dumps(list(stack["parameters"])))
+        elif state.get("failing_outputs") == name:
+            fail("Rate exceeded")
         elif stack.get("no_outputs"):
             print("null")
         else:
-            print(json.dumps([{"OutputKey": "DistributionId", "OutputValue": state["distribution"]}]))
+            outputs = [{"OutputKey": "DistributionId", "OutputValue": state["distribution"]}]
+            if stack.get("certificate"):
+                outputs.append({"OutputKey": "SiteCertificateArn", "OutputValue": ARN})
+            print(json.dumps(outputs))
     elif operation == "create-change-set":
         passed = json.loads(Path(option("--parameters").removeprefix("file://")).read_text())
         state["sets"][key] = {"type": option("--change-set-type"), "parameters": passed}
@@ -87,12 +92,15 @@ else:
             )
         )
     elif operation == "execute-change-set":
-        if state.get("execution_fails"):
+        if state.get("execution_fails") in (True, name):
             fail("cannot execute")
         passed = state["sets"].pop(key)["parameters"]
         stack.pop("no_outputs", None)
         stack["status"] = "UPDATE_COMPLETE"
         stack["parameters"] = {item["ParameterKey"]: item.get("ParameterValue", "kept") for item in passed}
         save()
+    elif operation == "update-termination-protection":
+        if state.get("protection_refused") == name:
+            fail("not authorized")
     elif operation == "describe-stack-events":
         print("Distribution\tCREATE_FAILED")

@@ -5,15 +5,18 @@ console; never write them into this repository, an issue or a workflow log.
 
 | Stack | Region | Content |
 |---|---|---|
-| `stk-useast2-ctrlportal-app-org` | us-east-2 | Site, login, API, functions, data bucket, alarms, budget |
-| `stk-useast1-ctrlportal-edge-org` | us-east-1 | CloudFront access log and download alarm |
+| `stk-useast2-ctrlportal-app-org` | us-east-2 | Site, login, API and its certificate, functions, data bucket, alarms, budget |
+| `stk-useast1-ctrlportal-edge-org` | us-east-1 | CloudFront access log, download alarm and certificate of the site |
 
 Two workflows deploy, and only on `main`:
 
 - `deploy` runs on every change of `main`. Its build job has no AWS access. Its plan job creates the change sets of both
   stacks, shows what they would change and **executes nothing**.
 - `apply` is started by hand with the plan shown by `deploy`. It executes those change sets, publishes the site from the
-  artifact of the same `deploy` run and runs the smoke test.
+  artifact of the same `deploy` run and runs the smoke test. It also turns on the termination protection of both stacks,
+  and ends in red if that is refused.
+
+In this runbook `<site>` is the value of `SiteDomainName` in `parameters/org.json` and `<api>` is `api.<site>`.
 
 ## Manual steps
 
@@ -75,11 +78,14 @@ Until M4 is done the login does not work. That is expected.
 
 ### M4 - Audience and start URL
 
-Both values are outputs of the application stack (CloudFormation console, tab Outputs).
+The values come from the outputs of the application stack (CloudFormation console, tab Outputs).
 
 - Audience: `urn:amazon:cognito:sp:<UserPoolId>`.
-- Application start URL: `https://<DistributionDomainName>/`. The tile of the access portal then opens the site, which
-  starts the login itself.
+- Application start URL: `https://<DistributionDomainName>/` for the first deployment and after a rebuild;
+  `https://<site>/` once the sign-in on `<site>` works (step 6 of "Own address"). The tile of the access portal then
+  opens the site, which starts the login itself.
+
+The ACS URL (M1) and the audience do not change with the own address.
 
 ### M6 - Subscriptions
 
@@ -96,8 +102,10 @@ In the SNS console, in us-east-2 and in us-east-1, the subscription of `sns-<reg
    (`plan-<commit SHA>-<run number>-<attempt>`). Do it within 7 days, while the artifact of `deploy` exists. A run
    without changes in the stacks is applied the same way: it publishes the site.
 4. The run of `apply` must end green. The smoke test checks that the site, `config.json` and `flutter_bootstrap.js`
-   answer 200, the site with its security headers, and that both API routes answer 401 without a token.
-5. Sign in and sign out once. Signing out must come back to `https://<DistributionDomainName>/?signed-out`. After the
+   answer 200, the site with its security headers, and that both API routes answer 401 without a token. It uses the
+   output `SiteAddress`. With `AddressStage` `own` it also waits until the `execute-api` address of the API answers
+   403 or 404, and fails with the last status if it does not.
+5. Sign in and sign out once. Signing out must come back to the same address, ending in `/?signed-out`. After the
    first deployment, also check that an enabled user of one of the seven groups enters and that a disabled user does
    not. If every request answers 503, look first for a denied `sso-directory` action in the CloudTrail events of the
    function roles.
@@ -127,6 +135,54 @@ An edge stack that failed or is missing later is planned and reviewed as usual.
 A file that a new build no longer has is kept until the following deployment, so that a page that is already open still
 finds it. A file that keeps its name is overwritten at once: an open page that loads it later gets the new version.
 
+## Own address
+
+`AddressStage` in `parameters/org.json` moves the portal from the AWS address to `<site>`. Each change is one word in a
+pull request into `main`, followed by `deploy` and `apply`. The rollback of `both` and `own` is the previous word;
+`prepare` is undone as written under the steps.
+
+Stop, and do not `apply`, if a plan shows the user pool, login domain, identity provider, client, distribution, API or
+data bucket as replaced, may be replaced or deleted.
+
+| Stage | `<site>` on CloudFront | API origin | `execute-api` | Sign-in works on |
+|---|---|---|---|---|
+| `prepare` | No | `execute-api` | Open | AWS address |
+| `both` | Yes, with its certificate | `<api>` | Open | AWS address and `<site>` |
+| `own` | Yes | `<api>` | Closed | `<site>` only |
+
+**Never skip `both`**, in either direction: the API can change before CloudFront does, which cuts `/api/*`.
+
+The records of `<site>` and `<api>` belong to the repository `nubesegura-aws-dns`: ask for them there, never create
+them by hand.
+
+Do the steps in order. Each one leaves a working portal if the work stops there.
+
+1. **Probe certificate** (owner, ACM console, us-east-2): request one temporary public certificate for `<site>` and
+   `<api>`, DNS validation, RSA 2048. It only serves to read the two validation CNAMEs.
+2. **First DNS request:** the two validation CNAMEs, `_<hex>.<site>` and `_<hex>.<api>`, as the probe shows them. Go on
+   only when the probe is **Issued**: without it `apply` waits for the certificates and runs out of time.
+3. Deploy with `prepare`. It creates both certificates, the domain of the API and their alarms.
+4. **Second DNS request:** `<site>` A and AAAA, kind `cloudfront`, target = output `DistributionDomainName`; `<api>` A,
+   kind `apigateway-regional`, region `us-east-2`, target = output `ApiRegionalDomainName`. Until step 5, `<site>` gives
+   a TLS error. When `https://<api>/api/catalog` answers 401, delete the probe.
+5. Deploy with `both`. Sign in and out on `https://<site>/` and read both views.
+6. Change the start URL of the application (M4) and sign in from the tile.
+7. Close the tabs still open at the AWS address, then deploy with `own`.
+
+To undo `prepare`: first ask `nubesegura-aws-dns` to remove the three aliases, if published, then revert the pull request
+and `apply`. Keep the validation CNAMEs until the certificates are deleted.
+
+Never remove the validation CNAMEs while the certificates exist: the renewal needs them. From step 6 on, put the start
+URL back before going to `prepare`. Change `SiteDomainName` only in `prepare`: apply, then plan again for `both`.
+
+The AWS address cannot be removed: after `own` it still loads the page, without data, and its sign-in fails.
+
+## Termination protection
+
+`apply` turns it on for both stacks, on every run. To delete a stack on purpose, turn it off first (CloudFormation
+console, stack, "Stack actions", "Edit termination protection", in the Region of the stack). The next `apply` turns it
+on again.
+
 ## When a deployment fails
 
 The log shows the stack, its state, the logical IDs that failed and the kind of error. The reason is not printed, because
@@ -142,6 +198,10 @@ it can contain account IDs: read it in the CloudFormation console, tab Events, i
 | Only the edge stack failed | The application stack stays. Correct the cause, run `deploy` again, then `apply`. If it was the first creation of the edge stack, delete that stack before |
 | "The distribution changed after the edge stack was planned" | Run `deploy` again, then `apply` |
 | Publishing the site or the smoke test failed | Run `deploy` again, then `apply`: the executed change sets are gone |
+| "The edge stack gives no certificate of the site" | Set `AddressStage` to `prepare`, merge and apply; then go on from step 4 of "Own address" |
+| A certificate stays pending validation | Check the validation CNAMEs. To leave, with the owner's approval: "Cancel update" (`cancel-update-stack`) on a stack being updated; delete a stack being created (first deployment, rebuild). ACM gives up after 72 hours |
+| `apply` ran out of time | CloudFormation goes on: wait for the final state of the stack, then run `deploy` and `apply` again |
+| "The operation on the ... stack failed" after its update completed | Termination protection was refused: find the denied `cloudformation:UpdateTerminationProtection` in CloudTrail. The site was not published and, if the refusal is on the application stack, the edge change set was not executed. Every `apply` ends in red until the permission is fixed |
 
 A failed first creation removes its data bucket, user pool and audit log groups. They are kept only when a stack that
 was created successfully is deleted.
@@ -161,8 +221,12 @@ Deleting the stack keeps the data bucket with its policy, the user pool, and the
 `/aws/apigateway/apig-useast2-ctrlportal-org` and `/aws/lambda/fnc-useast2-ctrlportal-exceptions-org`. Their names are
 fixed or their identity matters, so a normal deployment cannot simply run again.
 
-To delete everything first: empty the site bucket (all versions), delete the edge stack, then delete the application
-stack.
+To delete everything first: go to `prepare` (from `own`, through `both`), because the certificate of the edge stack
+cannot be deleted while the distribution uses it, and put the start URL back to the AWS address. Then turn off the
+termination protection of both stacks, empty the site bucket (all versions), delete the edge stack, then delete the
+application stack.
+
+Rebuild with `AddressStage` set to `prepare`.
 
 Then choose one:
 
@@ -184,7 +248,9 @@ and `apply`.
 
 After either one:
 
-- The site has a new address: update the application start URL (M4).
+- The site has a new AWS address: update the application start URL (M4).
+- Ask `nubesegura-aws-dns` to point `<site>` and `<api>` to the new targets (step 4 of "Own address"). Wait for the TTL
+  of the old records, then go to `both`: CloudFront can refuse an alias whose record points to another distribution.
 - With a new user pool, update the audience too (M4).
 - The alert topics are new: confirm both emails again (M6).
 

@@ -139,11 +139,12 @@ jobs:
             --content-type text/plain
           echo "Site published"
 
-      # Without a token: the site answers with its security headers and both routes refuse.
+      # Without a token: the site answers with its security headers and both routes refuse. In the stage "own" the
+      # execute-api address of the API must answer 403 or 404.
       - name: Smoke test
         run: |
           set -euo pipefail
-          domain="$(jq -er '.[] | select(.OutputKey == "DistributionDomainName") | .OutputValue' \
+          domain="$(jq -er '.[] | select(.OutputKey == "SiteAddress") | .OutputValue' \
             "$RUNNER_TEMP/outputs.json")"
           get() {
             curl --silent --show-error --retry 5 --retry-delay 10 --retry-all-errors --max-time 30 \
@@ -167,3 +168,20 @@ jobs:
           expect /flutter_bootstrap.js 200
           expect /api/catalog 401
           expect /api/exceptions 401
+          stage="$(jq -er .AddressStage parameters/org.json)"
+          if [[ $stage != own ]]; then exit 0; fi
+          # Its ID is in no output. The address is not printed.
+          api="$(bash scripts/changesets.sh cfn app describe-stack-resource --logical-resource-id Api \
+            --query StackResourceDetail.PhysicalResourceId --output text 2>"$RUNNER_TEMP/smoke.log")" ||
+            { echo "::error::The API ID cannot be read"; exit 1; }
+          echo "::add-mask::$api"
+          # The closing takes a moment. Only 403 or 404 prove it: an open address can also answer 429 or 5xx.
+          for _ in {1..30}; do
+            status="$(curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' \
+              "https://$api.execute-api.us-east-2.amazonaws.com/api/catalog" || true)"
+            echo "GET execute-api /api/catalog: $status"
+            if [[ $status == 403 || $status == 404 ]]; then exit 0; fi
+            sleep 10
+          done
+          echo "::error::The execute-api address of the API is not proven closed: last status $status"
+          exit 1

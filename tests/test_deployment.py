@@ -28,8 +28,16 @@ def deployed() -> dict[str, Any]:
 
 
 class Pipeline:
-    def __init__(self, tmp: Path, **state: Any) -> None:
+    def __init__(self, tmp: Path, stage: str = "prepare", **state: Any) -> None:
         self.tmp = tmp
+        # A copy of what the script reads, so that the stage of the committed parameters does not decide the tests.
+        self.repo = tmp / "repo"
+        for folder in ("scripts", "parameters"):
+            (self.repo / folder).mkdir(parents=True)
+        for name in ("scripts/changesets.sh", "samconfig.toml", "templates"):
+            (self.repo / name).symlink_to(ROOT / name)
+        values = json.loads((ROOT / "parameters/org.json").read_text())
+        (self.repo / "parameters/org.json").write_text(json.dumps({**values, "AddressStage": stage}))
         (tmp / "bin").mkdir()
         for tool in ("aws", "sam", "gh"):
             (tmp / "bin" / tool).symlink_to(ROOT / "tests/fakes/tool.py")
@@ -63,7 +71,7 @@ class Pipeline:
             "HOOKS_TABLE_KEY_ARN": "",
             "PUBLISHER_SUBJECT": "",
         }
-        script = ["bash", str(ROOT / "scripts/changesets.sh"), *arguments]
+        script = ["bash", str(self.repo / "scripts/changesets.sh"), *arguments]
         result = subprocess.run(script, env=env, capture_output=True, text=True, timeout=60)  # noqa: S603
         self.output = result.stdout + result.stderr
         return result
@@ -99,6 +107,7 @@ def test_the_first_deployment_plans_the_application_and_apply_does_the_edge_stac
 
     assert pipeline.run("apply", PLAN).returncode == 0, pipeline.output
     assert pipeline.operations("execute-change-set") == [APP, EDGE]
+    assert pipeline.operations("update-termination-protection") == [APP, EDGE]
     assert pipeline.state()["stacks"][EDGE]["parameters"]["DistributionId"] == "E1OLD"
     pipeline.assert_nothing_private()
 
@@ -131,6 +140,7 @@ def test_without_changes_the_plan_succeeds_and_apply_executes_nothing(tmp_path: 
     assert "Nothing to change in the stacks" in pipeline.summary()
     assert pipeline.run("apply", PLAN).returncode == 0, pipeline.output
     assert pipeline.operations("execute-change-set") == []
+    assert pipeline.operations("update-termination-protection") == [APP, EDGE]
     # The publication of the site reads them.
     assert "E1OLD" in (tmp_path / "outputs.json").read_text()
 
@@ -165,13 +175,55 @@ def test_a_failed_execution_shows_only_names_and_kinds_of_error(tmp_path: Path) 
     pipeline.assert_nothing_private()
 
 
-@pytest.mark.parametrize("failing", [[APP, 2], [EDGE, 1]])
+@pytest.mark.parametrize("failing", [[APP, 2], [EDGE, 1], [EDGE, 2]])
 def test_a_failed_state_read_stops_the_plan_and_is_never_a_first_deployment(tmp_path: Path, failing: list[Any]) -> None:
     changes = {APP: [change("Api")], EDGE: [change("DownloadsAlarm", "Remove")]}
     pipeline = Pipeline(tmp_path, stacks=deployed(), changes=changes, failing_read=failing)
 
     assert pipeline.run("plan").returncode != 0, pipeline.output
     assert not (tmp_path / "plan/plan.json").exists()
+
+
+def test_the_certificate_of_the_site_goes_from_the_edge_stack_to_the_application(tmp_path: Path) -> None:
+    stacks = deployed()
+    stacks[EDGE]["certificate"] = True
+    pipeline = Pipeline(tmp_path, stage="both", stacks=stacks, changes={APP: [change("Distribution", "Modify")]})
+
+    assert pipeline.run("plan").returncode == 0, pipeline.output
+    passed = {item["ParameterKey"] for item in pipeline.state()["sets"][f"{APP}/{PLAN}"]["parameters"]}
+    assert "SiteCertificateArn" in passed
+    pipeline.assert_nothing_private()
+
+
+@pytest.mark.parametrize(("stage", "accepted"), [("prepare", True), ("both", False), ("own", False)])
+def test_only_prepare_is_planned_without_the_site_certificate(tmp_path: Path, stage: str, accepted: bool) -> None:
+    pipeline = Pipeline(tmp_path, stage=stage, stacks=deployed())
+
+    assert (pipeline.run("plan").returncode == 0) is accepted, pipeline.output
+
+
+def test_a_failed_read_of_the_certificate_is_not_an_absent_one(tmp_path: Path) -> None:
+    pipeline = Pipeline(tmp_path, stacks=deployed(), failing_outputs=EDGE)
+
+    assert pipeline.run("plan").returncode != 0
+    assert pipeline.operations("create-change-set") == []
+
+
+def test_a_failed_edge_stack_leaves_the_application_stack_protected(tmp_path: Path) -> None:
+    changes = {APP: [change("Api")], EDGE: [change("DownloadsAlarm")]}
+    pipeline = Pipeline(tmp_path, stacks=deployed(), changes=changes, execution_fails=EDGE)
+    assert pipeline.run("plan").returncode == 0, pipeline.output
+
+    assert pipeline.run("apply", PLAN).returncode != 0
+    assert pipeline.operations("update-termination-protection") == [APP]
+
+
+def test_a_refused_termination_protection_fails_apply(tmp_path: Path) -> None:
+    pipeline = Pipeline(tmp_path, stacks=deployed(), protection_refused=EDGE)
+    assert pipeline.run("plan").returncode == 0, pipeline.output
+
+    assert pipeline.run("apply", PLAN).returncode != 0
+    pipeline.assert_nothing_private()
 
 
 def test_apply_stops_before_executing_when_the_state_of_the_stack_cannot_be_read(tmp_path: Path) -> None:
