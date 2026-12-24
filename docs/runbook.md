@@ -69,7 +69,9 @@ Until M4 is done the login does not work. That is expected.
 
 - ACS URL: `https://<LoginDomainPrefix of parameters/org.json>.auth.us-east-2.amazoncognito.com/saml2/idpresponse`.
 - Audience: a provisional value; M4 replaces it.
-- Subject: the user name (`${user:preferredUsername}`), no other attribute.
+- Subject: `${user:subject}`, format `unspecified`, no other attribute. It sends the user name of Identity Center, which
+  the portal looks up exactly. Do not use `${user:preferredUsername}`: it sends the display name, and the login fails
+  because Cognito accepts no spaces in a user name.
 
 ### M4 - Audience and start URL
 
