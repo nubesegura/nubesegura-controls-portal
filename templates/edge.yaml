@@ -1,13 +1,18 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Controls portal, edge stack. Deployed in us-east-1 because the log delivery and the metrics of CloudFront exist only
-  there: access log of the distribution, download alarm and its alert topic.
+  there: access log of the distribution, download alarm and its alert topic. CloudFront also takes its
+  certificate only from there.
 
 Parameters:
   DistributionId:
     Type: String
     Description: ID of the distribution, output of the application stack
     AllowedPattern: "^E[A-Z0-9]+$"
+  SiteDomainName:
+    Type: String
+    Description: Own name of the portal. Changing it replaces the certificate; see the runbook.
+    AllowedPattern: "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,}$"
   DownloadThresholdBytes:
     Type: Number
     Description: Bytes downloaded in 24 hours that raise the alarm. Raise it before normal use passes this value.
@@ -22,7 +27,7 @@ Rules:
   OnlyUsEast1:
     Assertions:
       - Assert: !Equals [!Ref "AWS::Region", us-east-1]
-        AssertDescription: CloudFront log delivery and metrics exist only in us-east-1
+        AssertDescription: The certificate, log delivery and metrics of CloudFront exist only in us-east-1
 
 Resources:
   AccessLogGroup:
@@ -179,3 +184,77 @@ Resources:
         - {Key: app-name, Value: controls-portal}
         - {Key: repo-name, Value: nubesegura-controls-portal}
         - {Key: env-type, Value: org}
+
+  # ---------------------------------------------------------------- Own address
+  # The stack waits for the validation record, which the DNS repository publishes before the first deployment.
+  SiteCertificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: !Ref SiteDomainName
+      ValidationMethod: DNS
+      KeyAlgorithm: RSA_2048
+      Tags:
+        - Key: Name
+          Value: !Sub ["acm-${R}-ctrlportal-site-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  SiteCertificateExpiry30Alarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ["alrm-${R}-ctrlportal-site-cert-30-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      AlarmDescription: The certificate of the site expires in 30 days or less. Check its validation record.
+      Namespace: AWS/CertificateManager
+      MetricName: DaysToExpiry
+      Dimensions:
+        - Name: CertificateArn
+          Value: !Ref SiteCertificate
+      Statistic: Minimum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 30
+      ComparisonOperator: LessThanOrEqualToThreshold
+      # The metric stops after the expiry: the alarm has to stay on.
+      TreatMissingData: ignore
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  SiteCertificateExpiry7Alarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ["alrm-${R}-ctrlportal-site-cert-7-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      AlarmDescription: The certificate of the site expires in 7 days or less. Check its validation record.
+      Namespace: AWS/CertificateManager
+      MetricName: DaysToExpiry
+      Dimensions:
+        - Name: CertificateArn
+          Value: !Ref SiteCertificate
+      Statistic: Minimum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 7
+      ComparisonOperator: LessThanOrEqualToThreshold
+      # The metric stops after the expiry: the alarm has to stay on.
+      TreatMissingData: ignore
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+Outputs:
+  SiteCertificateArn:
+    Description: Certificate of the own address, parameter of the application stack
+    Value: !Ref SiteCertificate

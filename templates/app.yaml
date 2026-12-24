@@ -2,9 +2,25 @@ AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >-
   Controls portal, application stack (us-east-2): site, login, API, functions, data bucket, alarms and budget.
-  The own address is not part of it yet.
+  AddressStage moves it to its own address in steps.
 
 Parameters:
+  SiteDomainName:
+    Type: String
+    Description: Own name of the portal. Changing it replaces the certificate; see the runbook.
+    AllowedPattern: "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,}$"
+  AddressStage:
+    Type: String
+    Description: >-
+      Step of the move to the own address. prepare: certificate and API name only. both: the old and the own address
+      work. own: only the own address. Never skip both, in either direction.
+    AllowedValues: [prepare, both, own]
+  SiteCertificateArn:
+    Type: String
+    Description: Certificate of the own address, output of the edge stack. Required outside prepare.
+    NoEcho: true
+    Default: ""
+    AllowedPattern: "^$|^arn:aws[a-z-]*:acm:us-east-1:[0-9]{12}:certificate/[A-Za-z0-9-]+$"
   DataMode:
     Type: String
     Description: One mode for every data source. Only real creates the publication and gives permissions on data.
@@ -63,10 +79,19 @@ Rules:
         AssertDescription: HooksTableKeyArn is required in real mode.
       - Assert: !Not [!Equals [!Ref PublisherSubject, ""]]
         AssertDescription: PublisherSubject is required in real mode.
+  OwnAddressValues:
+    RuleCondition: !Not [!Equals [!Ref AddressStage, prepare]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref SiteCertificateArn, ""]]
+        AssertDescription: SiteCertificateArn is required outside the prepare stage.
 
 Conditions:
+  IsPrepare: !Equals [!Ref AddressStage, prepare]
+  IsOwn: !Equals [!Ref AddressStage, own]
   IsSample: !Equals [!Ref DataMode, sample]
   IsReal: !Equals [!Ref DataMode, real]
+  # Rules already require the certificate outside prepare; the distribution that names it needs one.
+  HasOwnCertificate: !And [!Not [!Condition IsPrepare], !Not [!Equals [!Ref SiteCertificateArn, ""]]]
   # Rules already require the key in real mode; the statement that names it needs one.
   HasHooksKey: !And [!Condition IsReal, !Not [!Equals [!Ref HooksTableKeyArn, ""]]]
 
@@ -176,7 +201,7 @@ Resources:
               Override: false
 
   # No custom error responses (they would replace the 403 of the API) and no web ACL: accepted by the owner. The
-  # address and certificate of AWS stay until the own address. The access log is delivered by the edge stack.
+  # address of AWS cannot be removed. The access log is delivered by the edge stack.
   Distribution:
     Type: AWS::CloudFront::Distribution
     Properties:
@@ -187,8 +212,13 @@ Resources:
         IPV6Enabled: true
         PriceClass: PriceClass_100
         DefaultRootObject: index.html
-        ViewerCertificate:
-          CloudFrontDefaultCertificate: true
+        Aliases: !If [HasOwnCertificate, [!Ref SiteDomainName], !Ref "AWS::NoValue"]
+        ViewerCertificate: !If
+          - HasOwnCertificate
+          - AcmCertificateArn: !Ref SiteCertificateArn
+            SslSupportMethod: sni-only
+            MinimumProtocolVersion: TLSv1.2_2021
+          - CloudFrontDefaultCertificate: true
         Restrictions:
           GeoRestriction:
             RestrictionType: blacklist
@@ -200,7 +230,10 @@ Resources:
             S3OriginConfig:
               OriginAccessIdentity: ""
           - Id: api
-            DomainName: !Sub ${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}
+            DomainName: !If
+              - IsPrepare
+              - !Sub ${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}
+              - !Ref ApiDomain
             CustomOriginConfig:
               OriginProtocolPolicy: https-only
               HTTPSPort: 443
@@ -289,11 +322,17 @@ Resources:
       AllowedOAuthScopes: [openid]
       SupportedIdentityProviders:
         - !Ref IdentityProvider
-      CallbackURLs:
-        - !Sub https://${Distribution.DomainName}/
+      CallbackURLs: !If
+        - IsOwn
+        - - !Sub https://${SiteDomainName}/
+        - - !Sub https://${Distribution.DomainName}/
+          - !Sub https://${SiteDomainName}/
       # The site sends exactly this address, to tell that the logout came back.
-      LogoutURLs:
-        - !Sub https://${Distribution.DomainName}/?signed-out
+      LogoutURLs: !If
+        - IsOwn
+        - - !Sub https://${SiteDomainName}/?signed-out
+        - - !Sub https://${Distribution.DomainName}/?signed-out
+          - !Sub https://${SiteDomainName}/?signed-out
       # Without a list, password (SRP) and custom flows are on.
       ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
       EnableTokenRevocation: true
@@ -307,12 +346,14 @@ Resources:
         RefreshToken: minutes
 
   # ---------------------------------------------------------------- API
-  # The default execute-api address stays until the own address (it is the origin of CloudFront).
+  # The default execute-api address is the origin of CloudFront in prepare and closes only in own. The property is
+  # always written: removing it does not reopen the address, and the rollback depends on that.
   Api:
     Type: AWS::ApiGatewayV2::Api
     Properties:
       Name: !Sub ["apig-${R}-ctrlportal-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
       ProtocolType: HTTP
+      DisableExecuteApiEndpoint: !If [IsOwn, true, false]
       Tags:
         team-owner: nube-segura
         project-name: nubesegura-controls-portal
@@ -369,6 +410,46 @@ Resources:
         app-name: controls-portal
         repo-name: nubesegura-controls-portal
         env-type: org
+
+  # The own name of the API, the origin of CloudFront outside prepare.
+  ApiCertificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: !Sub api.${SiteDomainName}
+      ValidationMethod: DNS
+      KeyAlgorithm: RSA_2048
+      Tags:
+        - Key: Name
+          Value: !Sub ["acm-${R}-ctrlportal-api-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  ApiDomain:
+    Type: AWS::ApiGatewayV2::DomainName
+    Properties:
+      DomainName: !Sub api.${SiteDomainName}
+      DomainNameConfigurations:
+        - CertificateArn: !Ref ApiCertificate
+          EndpointType: REGIONAL
+          IpAddressType: ipv4
+          SecurityPolicy: TLS_1_2
+      Tags:
+        team-owner: nube-segura
+        project-name: nubesegura-controls-portal
+        app-name: controls-portal
+        repo-name: nubesegura-controls-portal
+        env-type: org
+
+  # Both references give the creation order. Without a mapping key: the paths do not change.
+  ApiDomainMapping:
+    Type: AWS::ApiGatewayV2::ApiMapping
+    Properties:
+      ApiId: !Ref Api
+      DomainName: !Ref ApiDomain
+      Stage: !Ref ApiStage
 
   CatalogIntegration:
     Type: AWS::ApiGatewayV2::Integration
@@ -1057,6 +1138,58 @@ Resources:
         - {Key: repo-name, Value: nubesegura-controls-portal}
         - {Key: env-type, Value: org}
 
+  ApiCertificateExpiry30Alarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ["alrm-${R}-ctrlportal-api-cert-30-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      AlarmDescription: The certificate of the API expires in 30 days or less. Check its validation record.
+      Namespace: AWS/CertificateManager
+      MetricName: DaysToExpiry
+      Dimensions:
+        - Name: CertificateArn
+          Value: !Ref ApiCertificate
+      Statistic: Minimum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 30
+      ComparisonOperator: LessThanOrEqualToThreshold
+      # The metric stops after the expiry: the alarm has to stay on.
+      TreatMissingData: ignore
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  ApiCertificateExpiry7Alarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ["alrm-${R}-ctrlportal-api-cert-7-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      AlarmDescription: The certificate of the API expires in 7 days or less. Check its validation record.
+      Namespace: AWS/CertificateManager
+      MetricName: DaysToExpiry
+      Dimensions:
+        - Name: CertificateArn
+          Value: !Ref ApiCertificate
+      Statistic: Minimum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 7
+      ComparisonOperator: LessThanOrEqualToThreshold
+      # The metric stops after the expiry: the alarm has to stay on.
+      TreatMissingData: ignore
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
   # The notices go through the alert topic: a new address then replaces the subscription, not the budget.
   Budget:
     Type: AWS::Budgets::Budget
@@ -1101,8 +1234,17 @@ Outputs:
     Description: Distribution of the portal, parameter of the edge stack
     Value: !Ref Distribution
   DistributionDomainName:
-    Description: Address of the portal
+    Description: Address of the distribution, target of the alias of the own name
     Value: !GetAtt Distribution.DomainName
+  SiteAddress:
+    Description: Address of the portal in this stage
+    Value: !If [IsPrepare, !GetAtt Distribution.DomainName, !Ref SiteDomainName]
+  ApiRegionalDomainName:
+    Description: Target of the alias of the own name of the API
+    Value: !GetAtt ApiDomain.RegionalDomainName
+  ApiAddress:
+    Description: Own name of the API
+    Value: !Ref ApiDomain
   LoginDomain:
     Description: login_domain of config.json
     Value: !Sub ${LoginDomainPrefix}.auth.${AWS::Region}.amazoncognito.com

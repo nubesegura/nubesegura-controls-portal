@@ -46,11 +46,16 @@ def in_mode(node: Any, holds: dict[str, bool]) -> Any:
     return node
 
 
-def resources(kind: str, mode: str = "sample") -> dict[str, Any]:
-    template = load()
+def conditions(template: Any, mode: str, stage: str) -> dict[str, bool]:
     # The key has a value in both modes: the sample mode must give nothing even then.
-    values = {"DataMode": mode, "HooksTableKeyArn": "key-arn"}
-    holds = {name: value_of(node, template, values) for name, node in template["Conditions"].items()}
+    certificate = "" if stage == "prepare" else "certificate-arn"
+    values = {"DataMode": mode, "HooksTableKeyArn": "key-arn", "AddressStage": stage, "SiteCertificateArn": certificate}
+    return {name: value_of(node, template, values) for name, node in template["Conditions"].items()}
+
+
+def resources(kind: str, mode: str = "sample", stage: str = "prepare") -> dict[str, Any]:
+    template = load()
+    holds = conditions(template, mode, stage)
     return {
         name: in_mode(item["Properties"], holds)
         for name, item in template["Resources"].items()
@@ -138,7 +143,7 @@ def test_the_publisher_role_invokes_one_function_with_an_exact_subject() -> None
 
 
 def test_the_real_mode_stops_without_its_values() -> None:
-    (rule,) = load()["Rules"].values()
+    rule = load()["Rules"]["RealModeValues"]
 
     assert rule["RuleCondition"] == {"Fn::Equals": [{"Ref": "DataMode"}, "real"]}
     assert [item["Assert"] for item in rule["Assertions"]] == [
@@ -201,3 +206,42 @@ def test_only_the_publisher_and_the_administrators_write_the_data(mode: str) -> 
         "Resource": [{"Fn::Sub": "${DataBucket.Arn}/catalog/*"}, {"Fn::Sub": "${DataBucket.Arn}/exceptions/*"}],
         "Condition": {"ArnNotLike": {"aws:PrincipalArn": publisher + administrators}},
     }
+
+
+@pytest.mark.parametrize("stage", ["prepare", "both", "own"])
+def test_each_stage_of_the_own_address(stage: str) -> None:
+    distribution = resources("AWS::CloudFront::Distribution", stage=stage)["Distribution"]["DistributionConfig"]
+    api = resources("AWS::ApiGatewayV2::Api", stage=stage)["Api"]
+    client = resources("AWS::Cognito::UserPoolClient", stage=stage)["UserPoolClient"]
+    template = load()
+    address = in_mode(template["Outputs"]["SiteAddress"]["Value"], conditions(template, "sample", stage))
+    mapping = resources("AWS::ApiGatewayV2::ApiMapping", stage=stage)["ApiDomainMapping"]
+    prepare = stage == "prepare"
+    old = [{"Fn::Sub": "https://${Distribution.DomainName}/"}] if stage != "own" else []
+
+    assert distribution.get("Aliases") == (None if prepare else [{"Ref": "SiteDomainName"}])
+    assert distribution["ViewerCertificate"] == (
+        {"CloudFrontDefaultCertificate": True}
+        if prepare
+        else {
+            "AcmCertificateArn": {"Ref": "SiteCertificateArn"},
+            "SslSupportMethod": "sni-only",
+            "MinimumProtocolVersion": "TLSv1.2_2021",
+        }
+    )
+    execute_api = {"Fn::Sub": "${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}"}
+    assert distribution["Origins"][1]["DomainName"] == (execute_api if prepare else {"Ref": "ApiDomain"})
+    assert api["DisableExecuteApiEndpoint"] is (stage == "own")
+    assert client["CallbackURLs"] == [*old, {"Fn::Sub": "https://${SiteDomainName}/"}]
+    assert client["LogoutURLs"] == [{"Fn::Sub": item["Fn::Sub"] + "?signed-out"} for item in client["CallbackURLs"]]
+    assert address == ({"Fn::GetAtt": ["Distribution", "DomainName"]} if prepare else {"Ref": "SiteDomainName"})
+    assert mapping == {"ApiId": {"Ref": "Api"}, "DomainName": {"Ref": "ApiDomain"}, "Stage": {"Ref": "ApiStage"}}
+
+
+def test_the_own_address_stops_without_its_certificate() -> None:
+    rule = load()["Rules"]["OwnAddressValues"]
+
+    assert rule["RuleCondition"] == {"Fn::Not": [{"Fn::Equals": [{"Ref": "AddressStage"}, "prepare"]}]}
+    assert [item["Assert"] for item in rule["Assertions"]] == [
+        {"Fn::Not": [{"Fn::Equals": [{"Ref": "SiteCertificateArn"}, ""]}]}
+    ]
