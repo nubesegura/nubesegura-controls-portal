@@ -200,6 +200,47 @@ Resources:
               Value: no-cache
               Override: false
 
+  # Viewer request of /api/*. It decides by method, path and headers, never by the body, and answers its own refusals.
+  ApiGuardFunction:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub ["cff-${R}-ctrlportal-api-guard-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Methods, path and declared size of the requests to the API
+        Runtime: cloudfront-js-2.0
+      FunctionCode: |
+        function handler(event) {
+            var request = event.request;
+            if (request.method === 'GET') {
+                return request;
+            }
+            if (request.method !== 'POST') {
+                return refuse(405, 'Method Not Allowed');
+            }
+            if (request.uri !== '/api/exception-registrations') {
+                return refuse(404, 'Not Found');
+            }
+            var length = request.headers['content-length'];
+            if (request.headers['transfer-encoding'] || !length || length.multiValue
+                    || !/^[0-9]+$/.test(length.value) || Number(length.value) < 1) {
+                return refuse(411, 'Length Required');
+            }
+            if (Number(length.value) > 8192) {
+                return refuse(413, 'Content Too Large');
+            }
+            return request;
+        }
+
+        function refuse(statusCode, statusDescription) {
+            return { statusCode: statusCode, statusDescription: statusDescription };
+        }
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
   # No custom error responses (they would replace the 403 of the API) and no web ACL: accepted by the owner. The
   # address of AWS cannot be removed. The access log is delivered by the edge stack.
   Distribution:
@@ -250,7 +291,11 @@ Resources:
           - PathPattern: /api/*
             TargetOriginId: api
             ViewerProtocolPolicy: https-only
-            AllowedMethods: [GET, HEAD]
+            # The only set of CloudFront with POST. The guard lets GET and one POST through.
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            FunctionAssociations:
+              - EventType: viewer-request
+                FunctionARN: !GetAtt ApiGuardFunction.FunctionMetadata.FunctionARN
             Compress: false
             # Managed policy CachingDisabled
             CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
@@ -502,6 +547,56 @@ Resources:
       Principal: apigateway.amazonaws.com
       SourceAccount: !Ref "AWS::AccountId"
       SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/exceptions
+
+  RegisterIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref Api
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt RegisterFunction.Arn
+      PayloadFormatVersion: "2.0"
+
+  RegisterRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: POST /api/exception-registrations
+      AuthorizationType: JWT
+      AuthorizerId: !Ref Authorizer
+      Target: !Sub integrations/${RegisterIntegration}
+
+  # The whole policy of the function: the route of the API invokes it and every other invocation is denied, also with a
+  # qualifier. No AWS::Lambda::Permission for this function: both types write the same policy.
+  RegisterResourcePolicy:
+    Type: AWS::Lambda::ResourcePolicy
+    Properties:
+      ResourceArn: !GetAtt RegisterFunction.Arn
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowApiRoute
+            Effect: Allow
+            Principal:
+              Service: apigateway.amazonaws.com
+            Action: lambda:InvokeFunction
+            Resource: !GetAtt RegisterFunction.Arn
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref "AWS::AccountId"
+              ArnLike:
+                aws:SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/POST/api/exception-registrations
+          - Sid: DenyOtherInvocation
+            Effect: Deny
+            Principal: "*"
+            Action:
+              - lambda:InvokeFunction
+              - lambda:InvokeFunctionUrl
+            Resource:
+              - !GetAtt RegisterFunction.Arn
+              - !Sub ${RegisterFunction.Arn}:*
+            Condition:
+              ArnNotLike:
+                aws:SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/POST/api/exception-registrations
 
   # ---------------------------------------------------------------- Functions: one role, log group and layer each
   CatalogLogGroup:
@@ -761,6 +856,107 @@ Resources:
         repo-name: nubesegura-controls-portal
         env-type: org
 
+  # ---------------------------------------------------------------- Registration
+  # Holds the access record of the registrations: kept when the stack is deleted.
+  RegisterLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub ["/aws/lambda/fnc-${R}-ctrlportal-register-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      RetentionInDays: 90
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  RegisterRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub ["iamr-${R}-ctrlportal-register-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      Description: Execution role of the registration function
+      MaxSessionDuration: 3600
+      PermissionsBoundary: !Sub
+        - arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/iamp-${R}-baseline-infraboundary-org
+        - R: !Join ["", !Split ["-", !Ref "AWS::Region"]]
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: !Sub ["iamp-${R}-ctrlportal-register-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # The store ARN carries the management account, taken from the instance key ARN. Users, groups and
+              # memberships have no account in their ARN, and any user can sign in: their wildcard is unavoidable.
+              - Sid: GroupLookup
+                Effect: Allow
+                Action:
+                  - identitystore:GetUserId
+                  - identitystore:DescribeUser
+                  - identitystore:IsMemberInGroups
+                Resource:
+                  - !Sub
+                    - arn:${AWS::Partition}:identitystore::${ManagementAccount}:identitystore/${IdentityStoreId}
+                    - ManagementAccount: !Select [4, !Split [":", !Ref InstanceKeyArn]]
+                  - !Sub arn:${AWS::Partition}:identitystore:::user/*
+                  - !Sub arn:${AWS::Partition}:identitystore:::group/*
+                  - !Sub arn:${AWS::Partition}:identitystore:::membership/*
+              - Sid: InstanceKey
+                Effect: Allow
+                Action: kms:Decrypt
+                Resource: !Ref InstanceKeyArn
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub identitystore.${AWS::Region}.amazonaws.com
+              - Sid: OwnLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt RegisterLogGroup.Arn
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  RegisterFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub ["fnc-${R}-ctrlportal-register-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      Description: Serves POST /api/exception-registrations
+      CodeUri: ../src/backend/
+      Handler: services.register.handler.lambda_handler
+      Runtime: python3.14
+      Architectures: [arm64]
+      MemorySize: 512
+      Timeout: 15
+      Role: !GetAtt RegisterRole.Arn
+      # Sample mode only.
+      Layers: !If [IsReal, !Ref "AWS::NoValue", [!Ref CatalogSamplesLayer]]
+      LoggingConfig:
+        LogFormat: JSON
+        LogGroup: !Ref RegisterLogGroup
+      Environment:
+        Variables:
+          IDENTITY_STORE_ID: !Ref IdentityStoreId
+          GROUP_IDS: !Ref GroupIds
+          DATA_MODE: !Ref DataMode
+      Tags:
+        team-owner: nube-segura
+        project-name: nubesegura-controls-portal
+        app-name: controls-portal
+        repo-name: nubesegura-controls-portal
+        env-type: org
+
   # ---------------------------------------------------------------- Publication (real mode only)
   PublishLogGroup:
     Type: AWS::Logs::LogGroup
@@ -920,6 +1116,13 @@ Resources:
               NoncurrentDays: 30
             AbortIncompleteMultipartUpload:
               DaysAfterInitiation: 7
+          # Audit records: 90 days, and one more as an old version. The shorter of the two rules applies to them.
+          - Id: expire-audit-records
+            Status: Enabled
+            Prefix: audit/
+            ExpirationInDays: 90
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 1
       Tags:
         - {Key: team-owner, Value: nube-segura}
         - {Key: project-name, Value: nubesegura-controls-portal}
@@ -979,6 +1182,59 @@ Resources:
                     - R: !Join ["", !Split ["-", !Ref "AWS::Region"]]
                   - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
                   - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-reserved/sso.amazonaws.com/us-east-2/AWSReservedSSO_SecOps_*
+          # Audit records of the registrations, in every mode. The same three administrative roles read them.
+          - Sid: DenyAuditReadExceptNamedReaders
+            Effect: Deny
+            Principal: "*"
+            Action:
+              - s3:GetObject
+              - s3:GetObjectVersion
+            Resource: !Sub ${DataBucket.Arn}/audit/*
+            Condition:
+              ArnNotLike:
+                aws:PrincipalArn:
+                  - !Sub
+                    - arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-${R}-baseline-breakglass-org
+                    - R: !Join ["", !Split ["-", !Ref "AWS::Region"]]
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-reserved/sso.amazonaws.com/us-east-2/AWSReservedSSO_SecOps_*
+          # Only the registration role writes them. Named by its ARN text: the statement does not depend on the role.
+          - Sid: DenyAuditWriteExceptRegistration
+            Effect: Deny
+            Principal: "*"
+            Action:
+              - s3:PutObject
+              - s3:ReplicateObject
+            Resource: !Sub ${DataBucket.Arn}/audit/*
+            Condition:
+              ArnNotLike:
+                aws:PrincipalArn: !Sub
+                  - arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-${R}-ctrlportal-register-org
+                  - R: !Join ["", !Split ["-", !Ref "AWS::Region"]]
+          # And only as new objects: a write without If-None-Match is denied to everyone.
+          - Sid: DenyAuditOverwrite
+            Effect: Deny
+            Principal: "*"
+            Action: s3:PutObject
+            Resource: !Sub ${DataBucket.Arn}/audit/*
+            Condition:
+              "Null":
+                s3:if-none-match: "true"
+          - Sid: DenyAuditDeleteExceptAdministrators
+            Effect: Deny
+            Principal: "*"
+            Action:
+              - s3:DeleteObject
+              - s3:DeleteObjectVersion
+              - s3:ReplicateDelete
+            Resource: !Sub ${DataBucket.Arn}/audit/*
+            Condition:
+              ArnNotLike:
+                aws:PrincipalArn:
+                  - !Sub
+                    - arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-${R}-baseline-breakglass-org
+                    - R: !Join ["", !Split ["-", !Ref "AWS::Region"]]
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
           - Sid: DenyInsecureTransport
             Effect: Deny
             Principal: "*"
@@ -1066,6 +1322,17 @@ Resources:
           MetricName: SourceUnavailable
           MetricValue: "1"
 
+  # Audit record not written, write not confirmed or source without answer.
+  RegisterFailureFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref RegisterLogGroup
+      FilterPattern: '{ $.event = "audit_failed" || $.event = "not_confirmed" || $.event = "source_unavailable" }'
+      MetricTransformations:
+        - MetricNamespace: !Ref "AWS::StackName"
+          MetricName: RegistrationFailure
+          MetricValue: "1"
+
   ApiFailuresAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
@@ -1125,6 +1392,48 @@ Resources:
       MetricName: SourceUnavailable
       Statistic: Sum
       Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-controls-portal}
+        - {Key: app-name, Value: controls-portal}
+        - {Key: repo-name, Value: nubesegura-controls-portal}
+        - {Key: env-type, Value: org}
+
+  # Its events plus the errors of Lambda, which include timeouts. Without data a metric counts as zero.
+  RegisterFailuresAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ["alrm-${R}-ctrlportal-register-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      AlarmDescription: A registration failed. See the log of the registration function.
+      Metrics:
+        - Id: failures
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: !Ref "AWS::StackName"
+              MetricName: RegistrationFailure
+            Period: 300
+            Stat: Sum
+        - Id: errors
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Errors
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref RegisterFunction
+            Period: 300
+            Stat: Sum
+        - Id: total
+          Expression: failures + errors
+          Label: Failed registrations
       EvaluationPeriods: 1
       Threshold: 1
       ComparisonOperator: GreaterThanOrEqualToThreshold

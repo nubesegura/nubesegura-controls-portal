@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/api_client.dart';
 import '../api/load_controller.dart';
 import '../api/models.dart';
+import '../api/registration_form.dart';
 import '../l10n/app_localizations.dart';
 import '../session/return_address.dart';
 import '../session/session.dart';
@@ -17,6 +18,7 @@ class PortalShell extends StatelessWidget {
     super.key,
     required this.session,
     required this.catalog,
+    required this.form,
     required this.path,
     required this.onDestination,
     required this.onBack,
@@ -25,6 +27,7 @@ class PortalShell extends StatelessWidget {
 
   final Session session;
   final LoadController<Catalog> catalog;
+  final RegistrationForm form;
   final String path;
   final ValueChanged<String> onDestination;
 
@@ -37,9 +40,15 @@ class PortalShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: catalog,
+      listenable: Listenable.merge(<Listenable>[catalog, form]),
       builder: (BuildContext context, _) => _build(context, catalog.state),
     );
+  }
+
+  /// The menu leaves the review through the form, which asks first.
+  void _go(int index) {
+    form.edit();
+    onDestination(_paths[index]);
   }
 
   Widget _build(BuildContext context, LoadState<Catalog> state) {
@@ -49,10 +58,21 @@ class PortalShell extends StatelessWidget {
         state is Failed<Catalog> &&
         state.failure.kind == ApiFailureKind.forbidden;
     final bool menu = state is Loaded<Catalog> && state.data.canViewExceptions;
-    final bool sample =
-        session.config.sampleData ||
-        (state is Loaded<Catalog> && state.data.sample);
-    final int selected = path == exceptionsPath ? 1 : 0;
+    final int selected = path.startsWith(exceptionsPath) ? 1 : 0;
+    // The steps of a new exception, only once the server let the user in.
+    final FormStep? step =
+        !noGroup &&
+            path == registrationPath &&
+            !form.denied &&
+            form.list?.state is Loaded<ExceptionList>
+        ? form.step
+        : null;
+    // On the steps of a new exception the form knows better: sample data is
+    // only claimed when the server says so too.
+    final bool sample = step != null
+        ? form.sample
+        : session.config.sampleData ||
+              (state is Loaded<Catalog> && state.data.sample);
     final List<String> labels = <String>[l10n.navControls, l10n.navExceptions];
     const List<IconData> icons = <IconData>[
       Icons.verified_user_outlined,
@@ -71,6 +91,12 @@ class PortalShell extends StatelessWidget {
         state.data.controls.any((Control control) => control.id == card);
     final String title = known
         ? card!
+        : step != null
+        ? switch (step) {
+            FormStep.editing => l10n.newException,
+            FormStep.review => l10n.reviewException,
+            FormStep.done => l10n.resultTitle,
+          }
         : noGroup || (selected == 0 && size != WindowSize.compact)
         ? l10n.appTitle
         : labels[selected];
@@ -92,7 +118,7 @@ class PortalShell extends StatelessWidget {
                 ? NavigationRailLabelType.none
                 : NavigationRailLabelType.all,
             selectedIndex: selected,
-            onDestinationSelected: (int index) => onDestination(_paths[index]),
+            onDestinationSelected: _go,
             destinations: <NavigationRailDestination>[
               for (final (int i, String label) in labels.indexed)
                 NavigationRailDestination(
@@ -110,7 +136,15 @@ class PortalShell extends StatelessWidget {
 
     final Widget page = Scaffold(
       appBar: AppBar(
-        leading: card == null ? null : BackButton(onPressed: onBack),
+        leading: card != null
+            ? BackButton(onPressed: onBack)
+            : switch (step) {
+                FormStep.editing => BackButton(
+                  onPressed: () => onDestination(exceptionsPath),
+                ),
+                FormStep.review => BackButton(onPressed: form.edit),
+                _ => null,
+              },
         title: Semantics(
           header: true,
           child: Text(
@@ -121,13 +155,19 @@ class PortalShell extends StatelessWidget {
         actions: <Widget>[_AccountMenu(session: session)],
       ),
       body: SafeArea(
-        child: WithSampleStrip(sample: sample, child: body),
+        child: WithSampleStrip(
+          sample: sample,
+          text: step == FormStep.editing || step == FormStep.review
+              ? l10n.sampleNothingRegistered
+              : null,
+          child: body,
+        ),
       ),
-      bottomNavigationBar: menu && size == WindowSize.compact
+      // The steps of a new exception cover the bar.
+      bottomNavigationBar: menu && size == WindowSize.compact && step == null
           ? NavigationBar(
               selectedIndex: selected,
-              onDestinationSelected: (int index) =>
-                  onDestination(_paths[index]),
+              onDestinationSelected: _go,
               destinations: <NavigationDestination>[
                 for (final (int i, String label) in labels.indexed)
                   NavigationDestination(
@@ -143,7 +183,7 @@ class PortalShell extends StatelessWidget {
     return Title(
       title: noGroup
           ? l10n.appTitle
-          : '${known ? card : labels[selected]} - ${l10n.appTitle}',
+          : '${known || step != null ? title : labels[selected]} - ${l10n.appTitle}',
       color: Theme.of(context).colorScheme.primary,
       child: page,
     );

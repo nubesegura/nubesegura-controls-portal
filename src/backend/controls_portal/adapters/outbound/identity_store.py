@@ -55,13 +55,21 @@ def _status_problem(status: object) -> str:
 
 
 class IdentityStoreDirectory:
-    def __init__(self, client: Any, identity_store_id: str, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self,
+        client: Any,
+        identity_store_id: str,
+        clock: Callable[[], float] = time.monotonic,
+        *,
+        budget: float = LOOKUP_BUDGET_SECONDS,
+    ) -> None:
+        self._budget = budget
         self._client = client
         self._store = identity_store_id
         self._clock = clock
 
     def find_user(self, user_name: str, group_ids: Sequence[str]) -> DirectoryUser | None:
-        deadline = self._clock() + LOOKUP_BUDGET_SECONDS
+        deadline = self._clock() + self._budget
         identifier = {"UniqueAttribute": {"AttributePath": "userName", "AttributeValue": user_name}}
         try:
             user_id = self._call(deadline, self._client.get_user_id, AlternateIdentifier=identifier)["UserId"]

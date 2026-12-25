@@ -341,7 +341,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get checkovNote =>
-      'An exception takes effect when the repository uses a release that contains it.';
+      'In force only after a release, in repositories that use it';
 
   @override
   String get region => 'Region';
@@ -371,4 +371,385 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get close => 'Close';
+
+  @override
+  String get newException => 'New exception';
+
+  @override
+  String get reviewException => 'Review exception';
+
+  @override
+  String get resultTitle => 'Result';
+
+  @override
+  String get accountId => 'Account ID';
+
+  @override
+  String get sampleModeConflict =>
+      'This page and the server disagree about sample data. Treat this as a real registration, and reload the page.';
+
+  @override
+  String get errorMayBeThis =>
+      'An exception for the same scope already exists and may be this one.';
+
+  @override
+  String errorMayBeThisExpires(String date) {
+    return 'An exception for the same scope already exists and may be this one. It expires on $date.';
+  }
+
+  @override
+  String get hookNotAvailableNow => 'Hook exceptions are not available now.';
+
+  @override
+  String get sampleNothingRegistered =>
+      'Sample data: nothing will be registered';
+
+  @override
+  String get cancel => 'Cancel';
+
+  @override
+  String get controlSearchHint => 'Search by code or title';
+
+  @override
+  String get chooseAnotherControl => 'Choose another control';
+
+  @override
+  String get engineOnlyHook =>
+      'Engine: Hook. Checkov does not check this control.';
+
+  @override
+  String get engineOnlyCheckov =>
+      'Engine: Checkov. Hooks do not check this control.';
+
+  @override
+  String engineOnly(String engine) {
+    return 'Engine: $engine.';
+  }
+
+  @override
+  String get notAvailableNow => 'Not available now';
+
+  @override
+  String engineNotAvailable(String engine) {
+    return '$engine: Not available now';
+  }
+
+  @override
+  String get formControlsUnavailable =>
+      'The controls are not available now, so an exception cannot be registered.';
+
+  @override
+  String whereItApplies(String engine) {
+    return 'Where it applies - $engine';
+  }
+
+  @override
+  String get accountHelp => '12 digits';
+
+  @override
+  String get stackName => 'Stack name';
+
+  @override
+  String get stackHelp => 'For a nested stack, leave out the random ending';
+
+  @override
+  String get logicalIdHelp =>
+      'The name of the resource in the template. No wildcards';
+
+  @override
+  String get repositoryHelp => 'owner/name';
+
+  @override
+  String get branchHelp => 'A branch name, or * for every branch';
+
+  @override
+  String get resourceOptional => 'Resource (optional)';
+
+  @override
+  String get resourceHelp =>
+      'As shown in the scan summary. Empty means every resource';
+
+  @override
+  String get everyBranch => 'This covers every branch of the repository.';
+
+  @override
+  String get everyResource => 'This covers every resource of the repository.';
+
+  @override
+  String stackNameCorrected(String name) {
+    return 'The random ending was removed: $name';
+  }
+
+  @override
+  String get expiryDate => 'Expiry date';
+
+  @override
+  String get quickWeek => '1 week';
+
+  @override
+  String get quickMonth => '1 month';
+
+  @override
+  String get quickThreeMonths => '3 months';
+
+  @override
+  String get quickSixMonths => '6 months';
+
+  @override
+  String get quickYear => '1 year';
+
+  @override
+  String quickMaximum(int days) {
+    return '$days days, the maximum';
+  }
+
+  @override
+  String get dateFormat => 'YYYY-MM-DD';
+
+  @override
+  String get openCalendar => 'Open calendar';
+
+  @override
+  String dateCovers(int days, String date) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '$days days',
+      one: '1 day',
+    );
+    return '$_temp0. Valid through the end of $date (UTC)';
+  }
+
+  @override
+  String lastDateAllowed(String date, int days) {
+    return 'Last date allowed: $date ($days days)';
+  }
+
+  @override
+  String get reasonWarning => 'Do not write passwords, keys or personal data.';
+
+  @override
+  String reasonCount(int count, int max) {
+    return '$count / $max';
+  }
+
+  @override
+  String fieldsNeedAttention(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fields need attention',
+      one: '1 field needs attention',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get errorControl => 'Choose a control from the list';
+
+  @override
+  String get errorEngine => 'Choose at least one engine';
+
+  @override
+  String get errorAccount => 'Enter the 12 digits of the account';
+
+  @override
+  String get errorRegion => 'Choose a Region';
+
+  @override
+  String get errorStackName => 'Enter the stack name';
+
+  @override
+  String get errorLogicalId => 'Enter the logical ID';
+
+  @override
+  String get errorWildcard => 'Wildcards are not allowed here';
+
+  @override
+  String get errorStackCharacters =>
+      'Use letters, numbers and hyphens, starting with a letter';
+
+  @override
+  String get errorLogicalCharacters => 'Use only letters and numbers';
+
+  @override
+  String get errorRepository => 'Write it as owner/name';
+
+  @override
+  String get errorBranch => 'Enter a branch name, or *';
+
+  @override
+  String get errorResource =>
+      'Use the address as shown in the scan summary, without accents or special symbols';
+
+  @override
+  String get errorDate => 'Enter a date as YYYY-MM-DD';
+
+  @override
+  String errorDateRange(String first, String last) {
+    return 'Choose a date from $first to $last';
+  }
+
+  @override
+  String get errorReason =>
+      'Write between 10 and 500 characters, in one paragraph';
+
+  @override
+  String get errorReasonHidden =>
+      'The reason has a hidden or control character. Type the text again instead of pasting it.';
+
+  @override
+  String get errorReasonEmoji =>
+      'Combined emoji, such as families or professions, are not allowed. Remove it or use a simple one.';
+
+  @override
+  String errorDuplicate(String date) {
+    return 'An active exception already exists. It expires on $date.';
+  }
+
+  @override
+  String expiresInDays(String date, int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '$days days',
+      one: '1 day',
+    );
+    return '$date (UTC), $_temp0';
+  }
+
+  @override
+  String get reviewHookNote =>
+      'It applies as soon as it is registered. No second person approves it.';
+
+  @override
+  String get reviewCheckovNote =>
+      'It will not be in force yet. You take the entry to the rules repository.';
+
+  @override
+  String get duplicatesNotChecked =>
+      'The Checkov copy is not available. Duplicates could not be checked.';
+
+  @override
+  String get registerException => 'Register exception';
+
+  @override
+  String get prepareEntry => 'Prepare entry';
+
+  @override
+  String get registerAndPrepare => 'Register and prepare entry';
+
+  @override
+  String get runSimulation => 'Run simulation';
+
+  @override
+  String get registering => 'Registering…';
+
+  @override
+  String get preparing => 'Preparing…';
+
+  @override
+  String get simulating => 'Simulating…';
+
+  @override
+  String get backToEdit => 'Back to edit';
+
+  @override
+  String get discardTitle => 'Discard this exception?';
+
+  @override
+  String get discardMessage => 'Your changes will be lost.';
+
+  @override
+  String get discard => 'Discard';
+
+  @override
+  String get keepEditing => 'Keep editing';
+
+  @override
+  String get simulationCompleted =>
+      'Simulation completed. Nothing was registered.';
+
+  @override
+  String get resultNotConfirmed =>
+      'We could not confirm the result. Look at the list before trying again.';
+
+  @override
+  String get goToExceptions => 'Go to exceptions';
+
+  @override
+  String engineState(String engine, String state) {
+    return '$engine: $state';
+  }
+
+  @override
+  String get stateRegistered => 'Registered';
+
+  @override
+  String get statePrepared => 'Prepared - not in force';
+
+  @override
+  String get stateNotRegistered => 'Not registered';
+
+  @override
+  String get stateNotPrepared => 'Not prepared';
+
+  @override
+  String get stateNotConfirmed => 'Not confirmed';
+
+  @override
+  String validThrough(String date) {
+    return 'Valid through the end of $date (UTC)';
+  }
+
+  @override
+  String get copyEntry => 'Copy entry';
+
+  @override
+  String get entryCopied => 'Entry copied';
+
+  @override
+  String get whatRemains => 'What remains:';
+
+  @override
+  String get stepPullRequest =>
+      '1. Add the entry to the exceptions file with a pull request.';
+
+  @override
+  String get stepRelease => '2. After the review and merge, publish a release.';
+
+  @override
+  String get stepUpdate =>
+      '3. Update the repository that needs it to that release.';
+
+  @override
+  String get emptyListNote =>
+      'If the list is empty ([]), delete the brackets and put the entry under it.';
+
+  @override
+  String get openRulesRepository => 'Open the rules repository';
+
+  @override
+  String get replaceExpiredEntry =>
+      'An expired entry exists for the same scope. Replace it with this one.';
+
+  @override
+  String get hookNotAvailable =>
+      'Hook exceptions are not available now. Nothing was registered.';
+
+  @override
+  String get checkovNotAvailable =>
+      'Checkov exceptions are not available now. Nothing was prepared.';
+
+  @override
+  String get registerAnother => 'Register another';
+
+  @override
+  String get errorLogicalNotAllowed =>
+      'This control covers the whole stack. It takes no logical ID';
+
+  @override
+  String fieldCause(String field, String cause) {
+    return '$field: $cause';
+  }
 }

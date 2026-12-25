@@ -1,6 +1,8 @@
 /// Answers of the API, limited to what the current screens show.
 library;
 
+import 'registration.dart';
+
 class DataSource {
   const DataSource({
     required this.name,
@@ -302,8 +304,65 @@ class Catalog {
   final List<Control> controls;
 }
 
+/// What the server says the form of a new exception needs.
+class RegistrationRules {
+  const RegistrationRules({
+    required this.firstDate,
+    required this.lastDate,
+    required this.maxDays,
+    required this.stackControls,
+    required this.engines,
+  });
+
+  /// Null when a field is missing or unreadable: the form is then not
+  /// available.
+  static RegistrationRules? fromJson(Object? json) {
+    if (json
+        case {
+          'first_date': final String first,
+          'last_date': final String last,
+          'max_days': final int maxDays,
+          'stack_controls': final List<Object?> stackControls,
+          'engines': {
+            'hook': final String hook,
+            'checkov': final String checkov,
+          },
+        }
+        when parseDay(first) != null && parseDay(last) != null) {
+      return RegistrationRules(
+        firstDate: first,
+        lastDate: last,
+        maxDays: maxDays,
+        stackControls: stackControls.whereType<String>().toSet(),
+        engines: <Engine>{
+          if (hook == 'available') Engine.hook,
+          if (checkov == 'available') Engine.checkov,
+        },
+      );
+    }
+    return null;
+  }
+
+  /// Today in UTC on the server, and the last expiry date allowed, both as
+  /// `yyyy-mm-dd`.
+  final String firstDate;
+  final String lastDate;
+  final int maxDays;
+
+  /// Controls evaluated per stack.
+  final Set<String> stackControls;
+
+  /// The engines that accept registrations now.
+  final Set<Engine> engines;
+}
+
 class ExceptionList {
-  const ExceptionList({required this.sources, required this.entries});
+  const ExceptionList({
+    required this.sources,
+    required this.entries,
+    this.sample = false,
+    this.registration,
+  });
 
   factory ExceptionList.fromJson(Object? json) {
     if (json case {
@@ -311,6 +370,8 @@ class ExceptionList {
       'exceptions': final List<Object?> entries,
     }) {
       return ExceptionList(
+        sample: json['data_mode'] == 'sample',
+        registration: RegistrationRules.fromJson(json['registration']),
         sources: sources.map(DataSource.fromJson).toList(),
         entries: entries.map(ExceptionEntry.fromJson).toList()
           // Nearest expiry first, and by control on the same day.
@@ -327,4 +388,6 @@ class ExceptionList {
 
   /// Nearest expiry first.
   final List<ExceptionEntry> entries;
+  final bool sample;
+  final RegistrationRules? registration;
 }

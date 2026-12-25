@@ -111,6 +111,8 @@ def test_both_exception_sources_are_read_over_every_page(real: dict[str, str], c
     assert states(answer) == {"hook": ("available", 1), "checkov": ("available", 1)}
     # Expired records are returned, without the internal attributes of the table.
     assert answer["exceptions"] == [first, expired, *copy_of_file["records"]]
+    # With real data no engine accepts registrations yet.
+    assert answer["registration"]["engines"] == {"hook": "unavailable", "checkov": "unavailable"}
     assert answer["sources"][1]["published_at"] == copy_of_file["published_at"]
 
 

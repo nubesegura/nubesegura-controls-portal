@@ -2,6 +2,7 @@
 
 import importlib
 import json
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
@@ -61,6 +62,10 @@ def test_an_administrator_gets_the_exceptions_with_their_dates(
     assert len(payload["exceptions"]) == 6
     assert all("expires_on" in record and "expires_in_days" not in record for record in payload["exceptions"])
     assert [source["published_at"] for source in payload["sources"]] == [None, "2026-01-15T12:00:00Z"]
+    rules = payload["registration"]
+    assert date.fromisoformat(rules["last_date"]) - date.fromisoformat(rules["first_date"]) == timedelta(days=180)
+    assert (rules["max_days"], rules["stack_controls"]) == (180, ["SC-AWS-TAG-001", "SC-AWS-TAG-002"])
+    assert rules["engines"] == {"hook": "available", "checkov": "available"}
     [record] = logged(capsys)
     assert record.keys() == {"time", "level", "event", "route", "result", "sub", "reference"}
     assert (record["sub"], record["result"], record["reference"]) == ("sub-1", "ok", "ref-1")

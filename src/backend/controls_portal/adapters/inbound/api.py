@@ -33,7 +33,7 @@ class Caller:
     user_name: str | None
 
 
-def _answer(status: int, payload: Mapping[str, Any], *, compress: bool = False) -> Response:
+def answer(status: int, payload: Mapping[str, Any], *, compress: bool = False) -> Response:
     body = json.dumps(payload, separators=(",", ":"))
     headers = {"content-type": "application/json", "cache-control": "no-store"}
     if not compress:
@@ -43,7 +43,7 @@ def _answer(status: int, payload: Mapping[str, Any], *, compress: bool = False) 
     return {"statusCode": status, "headers": headers, "body": packed, "isBase64Encoded": True}
 
 
-def _reference(event: Mapping[str, Any]) -> str:
+def reference_of(event: Mapping[str, Any]) -> str:
     context = event.get("requestContext")
     request_id = context.get("requestId") if isinstance(context, dict) else None
     return request_id if isinstance(request_id, str) and request_id else uuid.uuid4().hex
@@ -70,9 +70,41 @@ def _record(route: str, result: str, reference: str, sub: str | None) -> None:
 
 def refuse(route: str, status: int, event: Mapping[str, Any], sub: str | None = None) -> Response:
     """Answer an error. The body depends only on the status and the reference."""
-    reference = _reference(event)
+    reference = reference_of(event)
     _record(route, _ERRORS[status], reference, sub)
-    return _answer(status, {"code": _ERRORS[status], "reference": reference})
+    return answer(status, {"code": _ERRORS[status], "reference": reference})
+
+
+def guard(
+    event: Mapping[str, Any],
+    *,
+    route: str,
+    decide: Callable[[str], Access],
+    required: Access,
+    handle: Callable[[Caller, str, Access], tuple[str, Response]],
+) -> Response:
+    """Authorize first; `handle` is the only path to anything else, and names the result of the access record.
+
+    It gets the caller, the user name and the access.
+    """
+    caller: Caller | None = None
+    try:
+        caller = _caller(event)
+        if caller is None:
+            return refuse(route, 401, event)
+        access = Access.NONE if caller.user_name is None else decide(caller.user_name)
+        if caller.user_name is None or access < required:
+            return refuse(route, 403, event, caller.sub)
+        result, response = handle(caller, caller.user_name, access)
+    except IdentityUnavailableError as error:
+        _log.error("identity_unavailable", extra={"error": str(error), "reference": reference_of(event)})
+        return refuse(route, 503, event, caller.sub if caller else None)
+    except Exception as error:
+        # Only the type: the message of an unexpected error can quote the data.
+        _log.error("unexpected_error", extra={"error": type(error).__name__, "reference": reference_of(event)})
+        return refuse(route, 500, event, caller.sub if caller else None)
+    _record(route, result, reference_of(event), caller.sub)
+    return response
 
 
 def serve(
@@ -84,25 +116,12 @@ def serve(
     produce: Callable[[Access], Mapping[str, Any]],
     compress: bool,
 ) -> Response:
-    """Authorize first; `produce` is the only path to the data."""
-    caller: Caller | None = None
-    try:
-        caller = _caller(event)
-        if caller is None:
-            return refuse(route, 401, event)
-        access = Access.NONE if caller.user_name is None else authorizer.access(caller.user_name)
-        if access < required:
-            return refuse(route, 403, event, caller.sub)
-        response = _answer(200, produce(access), compress=compress)
-    except IdentityUnavailableError as error:
-        _log.error("identity_unavailable", extra={"error": str(error), "reference": _reference(event)})
-        return refuse(route, 503, event, caller.sub if caller else None)
-    except Exception as error:
-        # Only the type: the message of an unexpected error can quote the data.
-        _log.error("unexpected_error", extra={"error": type(error).__name__, "reference": _reference(event)})
-        return refuse(route, 500, event, caller.sub if caller else None)
-    _record(route, "ok", _reference(event), caller.sub)
-    return response
+    """Answer a read; `produce` is the only path to the data."""
+
+    def handle(_: Caller, __: str, access: Access) -> tuple[str, Response]:
+        return "ok", answer(200, produce(access), compress=compress)
+
+    return guard(event, route=route, decide=authorizer.access, required=required, handle=handle)
 
 
 def source_states(loaded: list[LoadedSource]) -> list[dict[str, Any]]:

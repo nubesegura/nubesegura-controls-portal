@@ -55,7 +55,7 @@ source_modules = ["controls_portal.domain", "controls_portal.application"]
 forbidden_modules = ["boto3", "botocore", "aws_lambda_powertools", "opentelemetry", "azure"]
 
 [[tool.importlinter.contracts]]
-name = "The catalog function cannot load exceptions"
+name = "The catalog function cannot load exceptions or the registration"
 type = "forbidden"
 source_modules = ["services.catalog", "controls_portal.config.catalog"]
 forbidden_modules = [
@@ -70,4 +70,12 @@ forbidden_modules = [
     "controls_portal.adapters.inbound.publish",
     "controls_portal.config.publish",
     "services.publish",
+    # Of the registration.
+    "controls_portal.domain.registration",
+    "controls_portal.application.ports.registration",
+    "controls_portal.application.use_cases.register",
+    "controls_portal.adapters.inbound.register",
+    "controls_portal.adapters.outbound.simulated_registration",
+    "controls_portal.config.register",
+    "services.register",
 ]

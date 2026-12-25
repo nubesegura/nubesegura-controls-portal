@@ -17,6 +17,30 @@ class WriteConflictError(Exception):
     """A stored document changed after it was read."""
 
 
+class InvalidRegistrationError(Exception):
+    """A request to register that does not meet the rules. It carries field and problem names, never values."""
+
+    def __init__(self, problems: list[tuple[str, str]]) -> None:
+        super().__init__("InvalidRegistration")
+        self.problems = problems
+
+
+class RegistrationUnavailableError(Exception):
+    """Nothing can be registered now. The message is a code."""
+
+
+class CatalogUnavailableError(RegistrationUnavailableError):
+    """The catalog needed to validate cannot be read."""
+
+    def __init__(self, source: str, reason: str) -> None:
+        super().__init__(reason)
+        self.source = source
+
+
+class AuditUnavailableError(RegistrationUnavailableError):
+    """The audit record could not be written."""
+
+
 class PublicationRejectedError(Exception):
     """A publication that stores nothing. Only the message of a catalog may name control IDs."""
 

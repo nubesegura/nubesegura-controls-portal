@@ -1,5 +1,8 @@
 const String controlsPath = '/controls';
 const String exceptionsPath = '/exceptions';
+
+/// The form of a new exception: the same address whatever it holds.
+const String registrationPath = '/exceptions/new';
 const String signedOutPath = '/signed-out';
 const String loginFailedPath = '/login-failed';
 
@@ -17,6 +20,7 @@ String safeReturnPath(String fragment) {
     return controlsPath;
   }
   return switch (uri.pathSegments) {
+    ['exceptions', 'new'] => registrationPath,
     ['exceptions', ...] => exceptionsPath,
     ['controls'] || ['controls', _] => Uri(
       path: uri.path,
