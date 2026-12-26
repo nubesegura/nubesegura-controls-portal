@@ -44,6 +44,6 @@ def build_exceptions(
                 SampleExceptions(source, settings.samples_dir / f"exceptions-{source}.json", _today)
                 for source in ("hook", "checkov")
             ]
-        return exceptions_app(authorizer, ReadExceptions(readers), settings.data_mode)
+        return exceptions_app(authorizer, ReadExceptions(readers), settings.data_mode, _today)
 
     return build(environ, ROUTE, wire, directory, ("DATA_BUCKET", "EXCEPTIONS_TABLE"))

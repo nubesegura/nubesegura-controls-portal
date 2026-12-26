@@ -1,3 +1,4 @@
+import 'package:controls_portal/ui/exception_detail.dart';
 import 'package:controls_portal/ui/exceptions_screen.dart';
 import 'package:controls_portal/ui/filters.dart';
 import 'package:controls_portal/ui/keyboard_list.dart';
@@ -166,9 +167,9 @@ void main() {
       expect(find.text(value), findsOneWidget, reason: value);
     }
     expect(
-      find.text(
-        'An exception takes effect when the repository uses a release that '
-        'contains it.',
+      find.descendant(
+        of: find.byType(ExceptionDetail),
+        matching: find.textContaining('In force only'),
       ),
       findsNothing,
     );
@@ -199,7 +200,11 @@ void main() {
     expect(find.text('sample-org/sample-repository'), findsOneWidget);
     expect(find.text('main'), findsOneWidget);
     expect(find.text('All resources'), findsOneWidget);
-    expect(find.textContaining('takes effect'), findsOneWidget);
+    // The row of the list, and the detail.
+    expect(
+      find.textContaining('In force only after a release'),
+      findsAtLeast(2),
+    );
     expect(find.text('Control not in the catalog'), findsNWidgets(2));
     expect(find.text('Open control'), findsNothing);
   });

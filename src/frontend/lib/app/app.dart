@@ -5,6 +5,7 @@ import '../api/api_client.dart';
 import '../api/control_query.dart';
 import '../api/load_controller.dart';
 import '../api/models.dart';
+import '../api/registration_form.dart';
 import '../l10n/app_localizations.dart';
 import '../session/return_address.dart';
 import '../session/session.dart';
@@ -12,6 +13,7 @@ import '../ui/control_screen.dart';
 import '../ui/controls_screen.dart';
 import '../ui/exceptions_screen.dart';
 import '../ui/message_view.dart';
+import '../ui/registration_screen.dart';
 import '../ui/sample_strip.dart';
 import 'app_theme.dart';
 import 'shell.dart';
@@ -36,6 +38,7 @@ class PortalApp extends StatefulWidget {
 class _PortalAppState extends State<PortalApp> {
   LoadController<Catalog>? _catalog;
   GoRouter? _router;
+  RegistrationForm? _form;
 
   @override
   void initState() {
@@ -47,6 +50,7 @@ class _PortalAppState extends State<PortalApp> {
   void dispose() {
     widget.session.removeListener(_dropData);
     _router?.dispose();
+    _form?.dispose();
     _catalog?.dispose();
     super.dispose();
   }
@@ -56,11 +60,16 @@ class _PortalAppState extends State<PortalApp> {
     if (widget.session.phase == SessionPhase.signedIn) return;
     final GoRouter? router = _router;
     final LoadController<Catalog>? catalog = _catalog;
+    final RegistrationForm? form = _form;
+    _form = null;
     _router = null;
     _catalog = null;
+    // At once: the page leaves for the login before the next frame.
+    widget.session.browser.askBeforeLeaving(ask: false);
     // After the frame that removes the widgets that listen to them.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       router?.dispose();
+      form?.dispose();
       catalog?.dispose();
     });
   }
@@ -121,10 +130,28 @@ class _PortalAppState extends State<PortalApp> {
     };
   }
 
+  /// The page of a user who may not see the exceptions.
+  Widget _noAccess(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return MessageView(
+      icon: Icons.lock_outline,
+      message: l10n.noAccessMessage,
+      primary: MessageAction(l10n.goToControls, () => context.go(controlsPath)),
+      secondary: MessageAction(l10n.signOut, widget.session.signOut),
+    );
+  }
+
   GoRouter _buildRouter() {
     final LoadController<Catalog> catalog = _catalog = LoadController(
       widget.api.catalog,
     )..load();
+    final RegistrationForm form = _form = RegistrationForm(
+      api: widget.api,
+      catalog: catalog,
+      sampleBuild: widget.session.config.sampleData,
+      onUnsent: (bool unsent) =>
+          widget.session.browser.askBeforeLeaving(ask: unsent),
+    );
     return GoRouter(
       // The session already put the screen to open in the address.
       initialLocation: widget.session.browser.location.fragment,
@@ -137,6 +164,7 @@ class _PortalAppState extends State<PortalApp> {
             return PortalShell(
               session: widget.session,
               catalog: catalog,
+              form: form,
               path: state.uri.path,
               onDestination: context.go,
               onBack: () => context.go(list),
@@ -179,28 +207,28 @@ class _PortalAppState extends State<PortalApp> {
               // Its address never carries anything.
               redirect: (_, GoRouterState state) =>
                   state.uri.hasQuery ? exceptionsPath : null,
-              builder: (BuildContext context, _) {
-                final AppLocalizations l10n = AppLocalizations.of(context);
-                return ExceptionsScreen(
-                  api: widget.api,
-                  catalog: catalog,
-                  now: widget.session.clock,
-                  onOpenControl: (String id) =>
-                      context.go(const ControlQuery().location(id)),
-                  noAccess: MessageView(
-                    icon: Icons.lock_outline,
-                    message: l10n.noAccessMessage,
-                    primary: MessageAction(
-                      l10n.goToControls,
-                      () => context.go(controlsPath),
-                    ),
-                    secondary: MessageAction(
-                      l10n.signOut,
-                      widget.session.signOut,
-                    ),
-                  ),
-                );
-              },
+              builder: (BuildContext context, _) => ExceptionsScreen(
+                api: widget.api,
+                catalog: catalog,
+                now: widget.session.clock,
+                onOpenControl: (String id) =>
+                    context.go(const ControlQuery().location(id)),
+                onNew: () => context.go(registrationPath),
+                noAccess: _noAccess(context),
+              ),
+            ),
+            GoRoute(
+              path: registrationPath,
+              redirect: (_, GoRouterState state) =>
+                  state.uri.hasQuery ? registrationPath : null,
+              onExit: (BuildContext context, _) =>
+                  canLeaveRegistration(context, form),
+              builder: (BuildContext context, _) => RegistrationScreen(
+                form: form,
+                onList: () => context.go(exceptionsPath),
+                browser: widget.session.browser,
+                noAccess: _noAccess(context),
+              ),
             ),
           ],
         ),

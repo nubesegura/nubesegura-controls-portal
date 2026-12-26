@@ -9,6 +9,12 @@ abstract interface class Browser {
   /// Leaves the page, replacing the current history entry.
   void leaveTo(Uri address);
 
+  /// Opens another page in a new tab, which gets no hold of this one.
+  void openTab(Uri address);
+
+  /// While asked, closing, reloading or leaving the site asks the user first.
+  void askBeforeLeaving({required bool ask});
+
   /// The only value kept across the visit to the login, for this tab.
   String? readPending();
 

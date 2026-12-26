@@ -1,4 +1,4 @@
-"""Decide the access of a user from the live groups, with a short bounded cache."""
+"""Decide the access of a user from the live groups, with a short bounded cache for the reads."""
 
 from collections.abc import Callable, Mapping
 
@@ -36,6 +36,10 @@ class Authorizer:
             del self._cache[next(iter(self._cache))]
         self._cache[user_name] = (now, access)
         return access
+
+    def current_access(self, user_name: str) -> Access:
+        """Return the access the directory gives now, without reading or keeping a decision."""
+        return self._decide(user_name)
 
     def _decide(self, user_name: str) -> Access:
         user = self._directory.find_user(user_name, list(self._groups))

@@ -27,6 +27,13 @@ const List<int> _columns = <int>[3, 5, 2];
 /// Lowest window that keeps the filters and the header above the rows.
 const double _shortHeight = 600;
 
+/// Narrowest short list with the words of the new exception button in the row
+/// of the search.
+const double _shortRowWidth = 520;
+
+/// Space under the last row for the button that floats over a narrow list.
+const double _floatingRoom = 88;
+
 /// Width of the detail next to the list.
 const double _panelWidth = 340;
 
@@ -42,6 +49,7 @@ class ExceptionsScreen extends StatefulWidget {
     required this.now,
     required this.onOpenControl,
     required this.noAccess,
+    required this.onNew,
   });
 
   final ApiClient api;
@@ -50,6 +58,10 @@ class ExceptionsScreen extends StatefulWidget {
   final LoadController<Catalog> catalog;
   final DateTime Function() now;
   final ValueChanged<String> onOpenControl;
+
+  /// Opens the form of a new exception. Only offered with the list on screen,
+  /// which only SecOps gets.
+  final VoidCallback onNew;
 
   /// Shown when the server answers 403, whatever the menu says.
   final Widget noAccess;
@@ -245,6 +257,7 @@ class _ExceptionsScreenState extends State<ExceptionsScreen> {
     if (shown.isNotEmpty) {
       rows = KeyboardList(
         itemCount: shown.length,
+        padding: wide ? null : const EdgeInsets.only(bottom: _floatingRoom),
         itemBuilder: (BuildContext context, int index) =>
             _row(context, shown[index], now, wide: wide),
       );
@@ -265,15 +278,43 @@ class _ExceptionsScreenState extends State<ExceptionsScreen> {
         ),
       );
     }
+    final Widget newException = FilledButton.icon(
+      onPressed: widget.onNew,
+      icon: const Icon(Icons.add),
+      label: Text(l10n.newException),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
+        if (wide && !short)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              AppSpacing.sm,
+              AppSpacing.md,
+              0,
+            ),
+            child: Align(alignment: Alignment.centerRight, child: newException),
+          ),
         if (short)
-          Row(
-            children: <Widget>[
-              Expanded(child: search),
-              filtersButton,
-            ],
+          LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) => Row(
+              children: <Widget>[
+                Expanded(child: search),
+                filtersButton,
+                const SizedBox(width: AppSpacing.sm),
+                // Next to an open detail there is no room for its words.
+                if (constraints.maxWidth < _shortRowWidth)
+                  IconButton.filled(
+                    tooltip: l10n.newException,
+                    onPressed: widget.onNew,
+                    icon: const Icon(Icons.add),
+                  )
+                else
+                  newException,
+                const SizedBox(width: AppSpacing.md),
+              ],
+            ),
           )
         else
           search,
@@ -289,7 +330,26 @@ class _ExceptionsScreenState extends State<ExceptionsScreen> {
           if (shown.isNotEmpty) const _Header(),
         ] else if (!wide)
           filtersButton,
-        Expanded(child: rows),
+        Expanded(
+          child: wide
+              ? rows
+              : Stack(
+                  fit: StackFit.expand,
+                  children: <Widget>[
+                    rows,
+                    Positioned(
+                      right: AppSpacing.md,
+                      bottom: AppSpacing.md,
+                      child: FloatingActionButton.extended(
+                        heroTag: null,
+                        onPressed: widget.onNew,
+                        icon: const Icon(Icons.add),
+                        label: Text(l10n.newException),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
         if (dates != null)
           Padding(
             padding: const EdgeInsets.symmetric(
@@ -321,6 +381,7 @@ class _ExceptionsScreenState extends State<ExceptionsScreen> {
       children: <Widget>[
         if (entry.wholeStack) Text(l10n.wholeStack, style: small),
         Text(entry.reason ?? l10n.modeNotPublished, style: small),
+        if (entry.source == 'checkov') Text(l10n.checkovNote, style: small),
         if (controlPresence(widget.catalog.state, entry.controlId) ==
             ControlPresence.missing)
           Text(l10n.controlNotInCatalog, style: small),

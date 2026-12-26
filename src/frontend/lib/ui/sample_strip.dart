@@ -40,9 +40,17 @@ class WarningLine extends StatelessWidget {
 
 /// Puts the "Sample data" strip above a screen while the data is fake.
 class WithSampleStrip extends StatelessWidget {
-  const WithSampleStrip({super.key, required this.sample, required this.child});
+  const WithSampleStrip({
+    super.key,
+    required this.sample,
+    required this.child,
+    this.text,
+  });
 
   final bool sample;
+
+  /// Says more than "Sample data" on the screens that need it.
+  final String? text;
   final Widget child;
 
   @override
@@ -50,7 +58,8 @@ class WithSampleStrip extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        if (sample) WarningLine(AppLocalizations.of(context).sampleData),
+        if (sample)
+          WarningLine(text ?? AppLocalizations.of(context).sampleData),
         Expanded(child: child),
       ],
     );

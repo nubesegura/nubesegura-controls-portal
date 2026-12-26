@@ -14,6 +14,47 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
 const String site = 'https://portal.example.com';
+const String registrationsPath = '/api/exception-registrations';
+
+/// The rules of the form as the server sends them on [today].
+Map<String, Object?> registrationRules({
+  String today = '2026-12-25',
+  int maxDays = 180,
+  List<String> stackControls = const <String>[
+    'SC-AWS-TAG-001',
+    'SC-AWS-TAG-002',
+  ],
+  String hook = 'available',
+  String checkov = 'available',
+}) => <String, Object?>{
+  'first_date': today,
+  'last_date': DateTime.parse('${today}T00:00:00Z')
+      .add(Duration(days: maxDays))
+      .toIso8601String()
+      .substring(0, 10),
+  'max_days': maxDays,
+  'stack_controls': stackControls,
+  'engines': <String, String>{'hook': hook, 'checkov': checkov},
+};
+
+/// A control of the catalog, as far as the form reads it.
+Map<String, Object?> formControl(
+  String id,
+  List<String> engines, {
+  String title = 'Example control',
+  List<String> regions = const <String>['us-east-2'],
+}) => <String, Object?>{
+  'id': id,
+  'title': title,
+  'description': 'What it checks.',
+  'prevents': 'What it avoids.',
+  'engines': engines,
+  'environments': <String>['dev', 'prod'],
+  'regions': engines.contains('hook') ? regions : <String>[],
+  'resources': <String, Object?>{},
+  'examples': <String, Object?>{},
+  'security_hub': null,
+};
 
 class FakeBrowser implements Browser {
   FakeBrowser([String address = '$site/']) : location = Uri.parse(address);
@@ -22,12 +63,26 @@ class FakeBrowser implements Browser {
   Uri location;
   String? pending;
   Uri? left;
+  Uri? opened;
+  bool asksBeforeLeaving = false;
+
+  /// Whether it still asked when the page was last left.
+  bool? askedWhenLeft;
+
+  @override
+  void askBeforeLeaving({required bool ask}) => asksBeforeLeaving = ask;
+
+  @override
+  void openTab(Uri address) => opened = address;
 
   @override
   void replaceAddress(Uri address) => location = address;
 
   @override
-  void leaveTo(Uri address) => left = address;
+  void leaveTo(Uri address) {
+    left = address;
+    askedWhenLeft = asksBeforeLeaving;
+  }
 
   @override
   String? readPending() => pending;
@@ -63,6 +118,9 @@ class FakeBackend {
   int exceptionsStatus = 200;
   int refreshStatus = 200;
   bool hookAvailable = true;
+
+  /// The source of the Checkov exceptions, not of its controls.
+  bool checkovExceptionsAvailable = true;
   int leftOut = 2;
 
   /// Replaces the generated exceptions.
@@ -74,6 +132,18 @@ class FakeBackend {
   int exceptionCount = 1;
   String hookPublishedAt = '2026-01-15T12:00:00Z';
   String checkovPublishedAt = '2026-01-14T09:30:00Z';
+
+  /// The rules of the form; absent from the list when null.
+  Map<String, Object?>? registration;
+  String dataMode = 'sample';
+
+  /// Answers a registration; by default, a simulation.
+  Future<http.Response> Function(Map<String, Object?> body)? register;
+
+  /// The bodies of the registrations received.
+  Iterable<Map<String, Object?>> get registrations =>
+      to(registrationsPath)
+          .map((http.Request r) => jsonDecode(r.body) as Map<String, Object?>);
 
   /// Replaces the two controls of the catalog.
   List<Object?>? controls;
@@ -117,7 +187,7 @@ class FakeBackend {
       case '/api/catalog':
         if (catalogStatus != 200) return _failure(catalogStatus);
         return _json(<String, Object?>{
-          'data_mode': 'sample',
+          'data_mode': dataMode,
           'can_view_exceptions': canViewExceptions,
           'sources': _sources(),
           'controls':
@@ -130,8 +200,9 @@ class FakeBackend {
       case '/api/exceptions':
         if (exceptionsStatus != 200) return _failure(exceptionsStatus);
         return _json(<String, Object?>{
-          'data_mode': 'sample',
-          'sources': _sources(),
+          'data_mode': dataMode,
+          'registration': ?registration,
+          'sources': _sources(checkov: checkovExceptionsAvailable),
           'exceptions':
               exceptions ??
               <Object?>[
@@ -143,12 +214,23 @@ class FakeBackend {
                   },
               ],
         });
+      case registrationsPath:
+        final Map<String, Object?> body =
+            jsonDecode(request.body) as Map<String, Object?>;
+        return await register?.call(body) ??
+            _json(<String, Object?>{
+              'result': 'simulated',
+              'engine': body['engine'],
+              'control_id': body['control_id'],
+              'expires_on': body['expires_on'],
+              'reference': 'ref-1234',
+            });
       default:
         return http.Response('', 200);
     }
   }
 
-  List<Object?> _sources() => <Object?>[
+  List<Object?> _sources({bool checkov = true}) => <Object?>[
     <String, Object?>{
       'source': 'hook',
       'status': hookAvailable ? 'available' : 'unavailable',
@@ -159,7 +241,7 @@ class FakeBackend {
     if (controls != null || exceptions != null)
       <String, Object?>{
         'source': 'checkov',
-        'status': 'available',
+        'status': checkov ? 'available' : 'unavailable',
         'records_left_out': 0,
         'published_at': checkovPublishedAt,
       },
@@ -254,7 +336,11 @@ void expectShownWhole(WidgetTester tester, Finder text) {
 }
 
 class Harness {
-  Harness({String address = '$site/'}) : browser = FakeBrowser(address);
+  Harness({String address = '$site/', this.sampleData = true})
+    : browser = FakeBrowser(address);
+
+  /// What the configuration of the site says of its data.
+  final bool sampleData;
 
   final FakeBrowser browser;
   final FakeBackend backend = FakeBackend();
@@ -264,7 +350,7 @@ class Harness {
     config: AppConfig(
       loginBase: Uri.parse('https://login.example.com'),
       clientId: 'example-client',
-      sampleData: true,
+      sampleData: sampleData,
     ),
     browser: browser,
     client: backend.client,

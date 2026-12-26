@@ -8,6 +8,8 @@ from collections.abc import Callable, Mapping
 from datetime import date, datetime
 
 SCHEMA_VERSION = "0.3"
+# The longest an exception may last under this version of the contract.
+MAX_DAYS_AHEAD = 180
 
 Check = Callable[[object], bool]
 

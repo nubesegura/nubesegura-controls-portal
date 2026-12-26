@@ -8,11 +8,15 @@ class KeyboardList extends StatefulWidget {
     required this.itemCount,
     required this.itemBuilder,
     this.autofocus = true,
+    this.padding,
   });
 
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
   final bool autofocus;
+
+  /// Room for what floats over the list.
+  final EdgeInsets? padding;
 
   @override
   State<KeyboardList> createState() => _KeyboardListState();
@@ -51,6 +55,7 @@ class _KeyboardListState extends State<KeyboardList> {
             type: MaterialType.transparency,
             child: ListView.builder(
               controller: _controller,
+              padding: widget.padding,
               itemCount: widget.itemCount,
               itemBuilder: widget.itemBuilder,
             ),

@@ -673,7 +673,7 @@ abstract class AppLocalizations {
   /// No description provided for @checkovNote.
   ///
   /// In en, this message translates to:
-  /// **'An exception takes effect when the repository uses a release that contains it.'**
+  /// **'In force only after a release, in repositories that use it'**
   String get checkovNote;
 
   /// No description provided for @region.
@@ -729,6 +729,618 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Close'**
   String get close;
+
+  /// No description provided for @newException.
+  ///
+  /// In en, this message translates to:
+  /// **'New exception'**
+  String get newException;
+
+  /// No description provided for @reviewException.
+  ///
+  /// In en, this message translates to:
+  /// **'Review exception'**
+  String get reviewException;
+
+  /// No description provided for @resultTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Result'**
+  String get resultTitle;
+
+  /// No description provided for @accountId.
+  ///
+  /// In en, this message translates to:
+  /// **'Account ID'**
+  String get accountId;
+
+  /// No description provided for @sampleModeConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'This page and the server disagree about sample data. Treat this as a real registration, and reload the page.'**
+  String get sampleModeConflict;
+
+  /// No description provided for @errorMayBeThis.
+  ///
+  /// In en, this message translates to:
+  /// **'An exception for the same scope already exists and may be this one.'**
+  String get errorMayBeThis;
+
+  /// No description provided for @errorMayBeThisExpires.
+  ///
+  /// In en, this message translates to:
+  /// **'An exception for the same scope already exists and may be this one. It expires on {date}.'**
+  String errorMayBeThisExpires(String date);
+
+  /// No description provided for @hookNotAvailableNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Hook exceptions are not available now.'**
+  String get hookNotAvailableNow;
+
+  /// No description provided for @sampleNothingRegistered.
+  ///
+  /// In en, this message translates to:
+  /// **'Sample data: nothing will be registered'**
+  String get sampleNothingRegistered;
+
+  /// No description provided for @cancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get cancel;
+
+  /// No description provided for @controlSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search by code or title'**
+  String get controlSearchHint;
+
+  /// No description provided for @chooseAnotherControl.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose another control'**
+  String get chooseAnotherControl;
+
+  /// No description provided for @engineOnlyHook.
+  ///
+  /// In en, this message translates to:
+  /// **'Engine: Hook. Checkov does not check this control.'**
+  String get engineOnlyHook;
+
+  /// No description provided for @engineOnlyCheckov.
+  ///
+  /// In en, this message translates to:
+  /// **'Engine: Checkov. Hooks do not check this control.'**
+  String get engineOnlyCheckov;
+
+  /// No description provided for @engineOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Engine: {engine}.'**
+  String engineOnly(String engine);
+
+  /// No description provided for @notAvailableNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Not available now'**
+  String get notAvailableNow;
+
+  /// No description provided for @engineNotAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'{engine}: Not available now'**
+  String engineNotAvailable(String engine);
+
+  /// No description provided for @formControlsUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The controls are not available now, so an exception cannot be registered.'**
+  String get formControlsUnavailable;
+
+  /// No description provided for @whereItApplies.
+  ///
+  /// In en, this message translates to:
+  /// **'Where it applies - {engine}'**
+  String whereItApplies(String engine);
+
+  /// No description provided for @accountHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'12 digits'**
+  String get accountHelp;
+
+  /// No description provided for @stackName.
+  ///
+  /// In en, this message translates to:
+  /// **'Stack name'**
+  String get stackName;
+
+  /// No description provided for @stackHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'For a nested stack, leave out the random ending'**
+  String get stackHelp;
+
+  /// No description provided for @logicalIdHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'The name of the resource in the template. No wildcards'**
+  String get logicalIdHelp;
+
+  /// No description provided for @repositoryHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'owner/name'**
+  String get repositoryHelp;
+
+  /// No description provided for @branchHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'A branch name, or * for every branch'**
+  String get branchHelp;
+
+  /// No description provided for @resourceOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Resource (optional)'**
+  String get resourceOptional;
+
+  /// No description provided for @resourceHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'As shown in the scan summary. Empty means every resource'**
+  String get resourceHelp;
+
+  /// No description provided for @everyBranch.
+  ///
+  /// In en, this message translates to:
+  /// **'This covers every branch of the repository.'**
+  String get everyBranch;
+
+  /// No description provided for @everyResource.
+  ///
+  /// In en, this message translates to:
+  /// **'This covers every resource of the repository.'**
+  String get everyResource;
+
+  /// No description provided for @stackNameCorrected.
+  ///
+  /// In en, this message translates to:
+  /// **'The random ending was removed: {name}'**
+  String stackNameCorrected(String name);
+
+  /// No description provided for @expiryDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Expiry date'**
+  String get expiryDate;
+
+  /// No description provided for @quickWeek.
+  ///
+  /// In en, this message translates to:
+  /// **'1 week'**
+  String get quickWeek;
+
+  /// No description provided for @quickMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'1 month'**
+  String get quickMonth;
+
+  /// No description provided for @quickThreeMonths.
+  ///
+  /// In en, this message translates to:
+  /// **'3 months'**
+  String get quickThreeMonths;
+
+  /// No description provided for @quickSixMonths.
+  ///
+  /// In en, this message translates to:
+  /// **'6 months'**
+  String get quickSixMonths;
+
+  /// No description provided for @quickYear.
+  ///
+  /// In en, this message translates to:
+  /// **'1 year'**
+  String get quickYear;
+
+  /// No description provided for @quickMaximum.
+  ///
+  /// In en, this message translates to:
+  /// **'{days} days, the maximum'**
+  String quickMaximum(int days);
+
+  /// No description provided for @dateFormat.
+  ///
+  /// In en, this message translates to:
+  /// **'YYYY-MM-DD'**
+  String get dateFormat;
+
+  /// No description provided for @openCalendar.
+  ///
+  /// In en, this message translates to:
+  /// **'Open calendar'**
+  String get openCalendar;
+
+  /// No description provided for @dateCovers.
+  ///
+  /// In en, this message translates to:
+  /// **'{days, plural, =1{1 day} other{{days} days}}. Valid through the end of {date} (UTC)'**
+  String dateCovers(int days, String date);
+
+  /// No description provided for @lastDateAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'Last date allowed: {date} ({days} days)'**
+  String lastDateAllowed(String date, int days);
+
+  /// No description provided for @reasonWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Do not write passwords, keys or personal data.'**
+  String get reasonWarning;
+
+  /// No description provided for @reasonCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} / {max}'**
+  String reasonCount(int count, int max);
+
+  /// No description provided for @fieldsNeedAttention.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 field needs attention} other{{count} fields need attention}}'**
+  String fieldsNeedAttention(int count);
+
+  /// No description provided for @errorControl.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a control from the list'**
+  String get errorControl;
+
+  /// No description provided for @errorEngine.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose at least one engine'**
+  String get errorEngine;
+
+  /// No description provided for @errorAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the 12 digits of the account'**
+  String get errorAccount;
+
+  /// No description provided for @errorRegion.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a Region'**
+  String get errorRegion;
+
+  /// No description provided for @errorStackName.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the stack name'**
+  String get errorStackName;
+
+  /// No description provided for @errorLogicalId.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the logical ID'**
+  String get errorLogicalId;
+
+  /// No description provided for @errorWildcard.
+  ///
+  /// In en, this message translates to:
+  /// **'Wildcards are not allowed here'**
+  String get errorWildcard;
+
+  /// No description provided for @errorStackCharacters.
+  ///
+  /// In en, this message translates to:
+  /// **'Use letters, numbers and hyphens, starting with a letter'**
+  String get errorStackCharacters;
+
+  /// No description provided for @errorLogicalCharacters.
+  ///
+  /// In en, this message translates to:
+  /// **'Use only letters and numbers'**
+  String get errorLogicalCharacters;
+
+  /// No description provided for @errorRepository.
+  ///
+  /// In en, this message translates to:
+  /// **'Write it as owner/name'**
+  String get errorRepository;
+
+  /// No description provided for @errorBranch.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a branch name, or *'**
+  String get errorBranch;
+
+  /// No description provided for @errorResource.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the address as shown in the scan summary, without accents or special symbols'**
+  String get errorResource;
+
+  /// No description provided for @errorDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a date as YYYY-MM-DD'**
+  String get errorDate;
+
+  /// No description provided for @errorDateRange.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a date from {first} to {last}'**
+  String errorDateRange(String first, String last);
+
+  /// No description provided for @errorReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Write between 10 and 500 characters, in one paragraph'**
+  String get errorReason;
+
+  /// No description provided for @errorReasonHidden.
+  ///
+  /// In en, this message translates to:
+  /// **'The reason has a hidden or control character. Type the text again instead of pasting it.'**
+  String get errorReasonHidden;
+
+  /// No description provided for @errorReasonEmoji.
+  ///
+  /// In en, this message translates to:
+  /// **'Combined emoji, such as families or professions, are not allowed. Remove it or use a simple one.'**
+  String get errorReasonEmoji;
+
+  /// No description provided for @errorDuplicate.
+  ///
+  /// In en, this message translates to:
+  /// **'An active exception already exists. It expires on {date}.'**
+  String errorDuplicate(String date);
+
+  /// No description provided for @expiresInDays.
+  ///
+  /// In en, this message translates to:
+  /// **'{date} (UTC), {days, plural, =1{1 day} other{{days} days}}'**
+  String expiresInDays(String date, int days);
+
+  /// No description provided for @reviewHookNote.
+  ///
+  /// In en, this message translates to:
+  /// **'It applies as soon as it is registered. No second person approves it.'**
+  String get reviewHookNote;
+
+  /// No description provided for @reviewCheckovNote.
+  ///
+  /// In en, this message translates to:
+  /// **'It will not be in force yet. You take the entry to the rules repository.'**
+  String get reviewCheckovNote;
+
+  /// No description provided for @duplicatesNotChecked.
+  ///
+  /// In en, this message translates to:
+  /// **'The Checkov copy is not available. Duplicates could not be checked.'**
+  String get duplicatesNotChecked;
+
+  /// No description provided for @registerException.
+  ///
+  /// In en, this message translates to:
+  /// **'Register exception'**
+  String get registerException;
+
+  /// No description provided for @prepareEntry.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepare entry'**
+  String get prepareEntry;
+
+  /// No description provided for @registerAndPrepare.
+  ///
+  /// In en, this message translates to:
+  /// **'Register and prepare entry'**
+  String get registerAndPrepare;
+
+  /// No description provided for @runSimulation.
+  ///
+  /// In en, this message translates to:
+  /// **'Run simulation'**
+  String get runSimulation;
+
+  /// No description provided for @registering.
+  ///
+  /// In en, this message translates to:
+  /// **'Registering…'**
+  String get registering;
+
+  /// No description provided for @preparing.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing…'**
+  String get preparing;
+
+  /// No description provided for @simulating.
+  ///
+  /// In en, this message translates to:
+  /// **'Simulating…'**
+  String get simulating;
+
+  /// No description provided for @backToEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to edit'**
+  String get backToEdit;
+
+  /// No description provided for @discardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard this exception?'**
+  String get discardTitle;
+
+  /// No description provided for @discardMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Your changes will be lost.'**
+  String get discardMessage;
+
+  /// No description provided for @discard.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get discard;
+
+  /// No description provided for @keepEditing.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep editing'**
+  String get keepEditing;
+
+  /// No description provided for @simulationCompleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Simulation completed. Nothing was registered.'**
+  String get simulationCompleted;
+
+  /// No description provided for @resultNotConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'We could not confirm the result. Look at the list before trying again.'**
+  String get resultNotConfirmed;
+
+  /// No description provided for @goToExceptions.
+  ///
+  /// In en, this message translates to:
+  /// **'Go to exceptions'**
+  String get goToExceptions;
+
+  /// No description provided for @engineState.
+  ///
+  /// In en, this message translates to:
+  /// **'{engine}: {state}'**
+  String engineState(String engine, String state);
+
+  /// No description provided for @stateRegistered.
+  ///
+  /// In en, this message translates to:
+  /// **'Registered'**
+  String get stateRegistered;
+
+  /// No description provided for @statePrepared.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepared - not in force'**
+  String get statePrepared;
+
+  /// No description provided for @stateNotRegistered.
+  ///
+  /// In en, this message translates to:
+  /// **'Not registered'**
+  String get stateNotRegistered;
+
+  /// No description provided for @stateNotPrepared.
+  ///
+  /// In en, this message translates to:
+  /// **'Not prepared'**
+  String get stateNotPrepared;
+
+  /// No description provided for @stateNotConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Not confirmed'**
+  String get stateNotConfirmed;
+
+  /// No description provided for @validThrough.
+  ///
+  /// In en, this message translates to:
+  /// **'Valid through the end of {date} (UTC)'**
+  String validThrough(String date);
+
+  /// No description provided for @copyEntry.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy entry'**
+  String get copyEntry;
+
+  /// No description provided for @entryCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Entry copied'**
+  String get entryCopied;
+
+  /// No description provided for @whatRemains.
+  ///
+  /// In en, this message translates to:
+  /// **'What remains:'**
+  String get whatRemains;
+
+  /// No description provided for @stepPullRequest.
+  ///
+  /// In en, this message translates to:
+  /// **'1. Add the entry to the exceptions file with a pull request.'**
+  String get stepPullRequest;
+
+  /// No description provided for @stepRelease.
+  ///
+  /// In en, this message translates to:
+  /// **'2. After the review and merge, publish a release.'**
+  String get stepRelease;
+
+  /// No description provided for @stepUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'3. Update the repository that needs it to that release.'**
+  String get stepUpdate;
+
+  /// No description provided for @emptyListNote.
+  ///
+  /// In en, this message translates to:
+  /// **'If the list is empty ([]), delete the brackets and put the entry under it.'**
+  String get emptyListNote;
+
+  /// No description provided for @openRulesRepository.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the rules repository'**
+  String get openRulesRepository;
+
+  /// No description provided for @replaceExpiredEntry.
+  ///
+  /// In en, this message translates to:
+  /// **'An expired entry exists for the same scope. Replace it with this one.'**
+  String get replaceExpiredEntry;
+
+  /// No description provided for @hookNotAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Hook exceptions are not available now. Nothing was registered.'**
+  String get hookNotAvailable;
+
+  /// No description provided for @checkovNotAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Checkov exceptions are not available now. Nothing was prepared.'**
+  String get checkovNotAvailable;
+
+  /// No description provided for @registerAnother.
+  ///
+  /// In en, this message translates to:
+  /// **'Register another'**
+  String get registerAnother;
+
+  /// No description provided for @errorLogicalNotAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'This control covers the whole stack. It takes no logical ID'**
+  String get errorLogicalNotAllowed;
+
+  /// No description provided for @fieldCause.
+  ///
+  /// In en, this message translates to:
+  /// **'{field}: {cause}'**
+  String fieldCause(String field, String cause);
 }
 
 class _AppLocalizationsDelegate

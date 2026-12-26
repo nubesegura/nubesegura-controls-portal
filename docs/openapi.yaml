@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Controls Portal API
-  version: 1.0.0
-  description: Read-only API of the controls portal. The site calls it on its own address, under `/api/`. CloudFront
-    or API Gateway can also answer with their own errors. Record formats follow the data contract in `schemas/`
-    (version 0.3).
+  version: 1.1.0
+  description: API of the controls portal, read-only except for the registration of exceptions. The site calls it on
+    its own address, under `/api/`. CloudFront or API Gateway can also answer with their own errors. Record formats
+    follow the data contract in `schemas/` (version 0.3).
 servers:
 - url: https://{host}
   variables:
@@ -72,6 +72,214 @@ paths:
           $ref: '#/components/responses/ServerError'
         '503':
           $ref: '#/components/responses/Unavailable'
+  /api/exception-registrations:
+    post:
+      operationId: registerException
+      summary: Register one exception, of one engine
+      description: |
+        For the group `SecOps` only. The status and the group of the user are read at the moment of each request.
+        An exception of both engines is sent as two requests with the same `control_id`, `expires_on` and `reason`,
+        so that each one can fail and be retried alone.
+
+        The server checks in this order: token (401), live group (403, or 503 when it cannot be read), size (413),
+        content (400), and only then records, writes or prepares. The function answers within 15 seconds; the client
+        waits longer than that.
+
+        The body is JSON in UTF-8 with `Content-Type: application/json` (parameters such as `charset` are accepted),
+        of 8192 bytes at most, with a `Content-Length`. Unknown fields are rejected, also `created_by`,
+        `created_at`, `scope` and `source`: the server sets the creator and the creation time and derives the scope
+        from the control. An optional field that does not apply is left out; `null` is not accepted.
+
+        Values are checked as they are sent. Only `reason` is trimmed. The shared cases in
+        `tests/cases/registration.json` fix every rule.
+
+        With `data_mode` `sample` the same access and validation rules apply, the answer is `simulated`, nothing is
+        written or prepared and duplicates are not checked.
+
+        How the page reads an answer: nothing was registered or prepared when the answer is one of those below with
+        status 400, 401, 403, 409, 413, 429 or 503 and the body shown (for 429, the gateway body), or an answer of
+        the edge guard (404, 405, 411, 413). Any other outcome, including 500, 502 `not_confirmed`, a time-out, a
+        network failure or a body it does not know, is "Not confirmed" for a hook exception and "Not prepared" for a
+        Checkov one. Sending the same request again is safe.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - $ref: '#/components/schemas/HookRegistration'
+              - $ref: '#/components/schemas/CheckovRegistration'
+              discriminator:
+                propertyName: engine
+                mapping:
+                  hook: '#/components/schemas/HookRegistration'
+                  checkov: '#/components/schemas/CheckovRegistration'
+            examples:
+              hookResource:
+                value:
+                  engine: hook
+                  control_id: SC-AWS-LAMBDA-002
+                  expires_on: '2027-01-25'
+                  reason: Accepted while the function is moved
+                  account_id: '111111111111'
+                  region: us-east-2
+                  stack_name: example-stack
+                  logical_id: ExampleFunction
+              checkov:
+                value:
+                  engine: checkov
+                  control_id: SC-AWS-S3-002
+                  expires_on: '2027-01-25'
+                  reason: Accepted while the bucket is moved
+                  repo: sample-org/sample-repository
+                  branch: main
+      responses:
+        '200':
+          description: |
+            `registered`: the hook exception is stored. Also the answer when the same user sends the same registration
+            (same key, reason and expiry date) again within 15 minutes; nothing new is stored.
+
+            `prepared`: the Checkov entry is ready to copy. It is not in force.
+
+            `simulated`: `data_mode` is `sample`; nothing was registered or prepared.
+          headers:
+            cache-control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: '#/components/schemas/RegisteredAnswer'
+                - $ref: '#/components/schemas/PreparedAnswer'
+                - $ref: '#/components/schemas/SimulatedAnswer'
+              examples:
+                registered:
+                  value:
+                    result: registered
+                    engine: hook
+                    control_id: SC-AWS-LAMBDA-002
+                    expires_on: '2027-01-25'
+                    reference: example-request-id
+                prepared:
+                  value:
+                    result: prepared
+                    engine: checkov
+                    control_id: SC-AWS-S3-002
+                    expires_on: '2027-01-25'
+                    reference: example-request-id
+                    entry: |
+                      - repo: "sample-org/sample-repository"
+                        branch: "main"
+                        control: "SC-AWS-S3-002"
+                        reason: "Accepted while the bucket is moved"
+                        expires: "2027-01-25"
+                    repository_url: https://github.com/nubesegura/nubesegura-checkov-custom-rules
+                simulated:
+                  value:
+                    result: simulated
+                    engine: hook
+                    control_id: SC-AWS-LAMBDA-002
+                    expires_on: '2027-01-25'
+                    reference: example-request-id
+        '400':
+          description: The request is not valid. Every problem found is listed, at most one per field, without any
+            value of the request.
+          headers:
+            cache-control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvalidRequestError'
+              example:
+                code: invalid_request
+                reference: example-request-id
+                errors:
+                - field: expires_on
+                  problem: after_last_date
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Edge guard of CloudFront, for a `POST` on another path of `/api/`. Its body is not part of this
+            contract.
+        '405':
+          description: Edge guard of CloudFront, for a method other than `GET` and `POST`. Its body is not part of this
+            contract.
+        '409':
+          description: A hook exception that is still active has the same key (account, Region, stack, control and
+            logical ID). Nothing changed. Not answered for Checkov nor in sample mode.
+          headers:
+            cache-control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DuplicateError'
+              example:
+                code: duplicate
+                reference: example-request-id
+                expires_on: '2027-03-01'
+        '411':
+          description: Edge guard of CloudFront, for a `POST` without one valid `Content-Length` or with
+            `Transfer-Encoding`. Its body is not part of this contract.
+        '413':
+          description: More than 8192 bytes. The function answers `too_large`; the edge guard of CloudFront answers
+            first, with a body that is not part of this contract.
+          headers:
+            cache-control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TooLargeError'
+              example:
+                code: too_large
+                reference: example-request-id
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '502':
+          description: The hooks table did not answer after a retry, so it is unknown whether the exception was stored.
+            Code `not_confirmed`. CloudFront can also answer 502 with its own body.
+          headers:
+            cache-control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotConfirmedError'
+              example:
+                code: not_confirmed
+                reference: example-request-id
+        '503':
+          description: 'Code `unavailable`, and nothing was stored or prepared: the groups of the user could not be
+            read, the engine does not accept registrations now, its catalog cannot be read, the audit record could not
+            be written, there was not enough time left, or the function is not configured.'
+          headers:
+            cache-control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: unavailable
+                reference: example-request-id
 components:
   securitySchemes:
     idToken:
@@ -179,6 +387,7 @@ components:
       - data_mode
       - sources
       - exceptions
+      - registration
       properties:
         data_mode:
           type: string
@@ -196,6 +405,326 @@ components:
             oneOf:
             - $ref: '#/components/schemas/HookException'
             - $ref: '#/components/schemas/CheckovException'
+        registration:
+          $ref: '#/components/schemas/RegistrationRules'
+    RegistrationRules:
+      type: object
+      description: What the form needs. A page that does not find it shows the form as "Not available now".
+      additionalProperties: false
+      required:
+      - first_date
+      - last_date
+      - max_days
+      - stack_controls
+      - engines
+      properties:
+        first_date:
+          type: string
+          format: date
+          description: Today in UTC on the server, the first expiry date allowed. The page counts days and quick
+            durations from it.
+        last_date:
+          type: string
+          format: date
+          description: '`first_date` plus `max_days` days. The last expiry date allowed, included.'
+        max_days:
+          type: integer
+          minimum: 1
+          description: Limit of the shared contract, 180 today.
+        stack_controls:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            pattern: ^SC-AWS-[A-Z0-9]+-\d{3}$
+          description: Controls evaluated per stack. Their hook exceptions have no `logical_id`.
+        engines:
+          type: object
+          additionalProperties: false
+          required:
+          - hook
+          - checkov
+          description: Whether each engine accepts registrations now (in sample mode, simulations). It does not cover
+            the catalog; the page also treats an engine whose catalog source is `unavailable` as not available.
+          properties:
+            hook:
+              $ref: '#/components/schemas/EngineState'
+            checkov:
+              $ref: '#/components/schemas/EngineState'
+    EngineState:
+      type: string
+      enum:
+      - available
+      - unavailable
+    HookRegistration:
+      type: object
+      additionalProperties: false
+      required:
+      - engine
+      - control_id
+      - expires_on
+      - reason
+      - account_id
+      - region
+      - stack_name
+      properties:
+        engine:
+          const: hook
+        control_id:
+          $ref: '#/components/schemas/RegisteredControlId'
+        expires_on:
+          $ref: '#/components/schemas/ExpiryDate'
+        reason:
+          $ref: '#/components/schemas/Reason'
+        account_id:
+          type: string
+          pattern: ^[0-9]{12}$
+        region:
+          type: string
+          description: One of the `regions` of the control in the catalog.
+        stack_name:
+          type: string
+          minLength: 1
+          description: A name of the form `StackSet-<name>-<uuid>`, with the UUID in lower case, is stored without the
+            `-<uuid>`. The result must match `^[A-Za-z][A-Za-z0-9-]{0,127}$`. No other ending is removed.
+        logical_id:
+          type: string
+          pattern: ^[A-Za-z0-9]{1,255}$
+          description: Required for a control evaluated per resource; rejected for one of `stack_controls`.
+    CheckovRegistration:
+      type: object
+      additionalProperties: false
+      required:
+      - engine
+      - control_id
+      - expires_on
+      - reason
+      - repo
+      - branch
+      properties:
+        engine:
+          const: checkov
+        control_id:
+          $ref: '#/components/schemas/RegisteredControlId'
+        expires_on:
+          $ref: '#/components/schemas/ExpiryDate'
+        reason:
+          $ref: '#/components/schemas/Reason'
+        repo:
+          type: string
+          pattern: ^(?!\.\.?/)[A-Za-z0-9_.-]{1,100}/(?!\.\.?$)[A-Za-z0-9_.-]{1,100}$
+          description: Owner and name, of 100 characters at most each; neither is `.` or `..`.
+        branch:
+          type: string
+          pattern: ^(\*|[A-Za-z0-9._/@+#-]{1,255})$
+          description: A branch name, or `*` for every branch.
+        resource:
+          type: string
+          pattern: ^(?! *$)[\x20-\x29\x2B-\x3E\x40-\x7E]{1,512}$
+          description: Printable ASCII without `*` or `?`, not only spaces. Left out to cover every resource of the repository.
+    RegisteredControlId:
+      type: string
+      pattern: ^SC-AWS-[A-Z0-9]+-[0-9]{3}$
+      description: A control of the published catalog that has the engine of the request.
+    ExpiryDate:
+      type: string
+      format: date
+      description: '`YYYY-MM-DD`, from `first_date` to `last_date`, both included. The exception is valid through the
+        end of that day (UTC).'
+    Reason:
+      type: string
+      description: One paragraph of 10 to 500 Unicode code points after trimming tab, line feed, carriage return and
+        space separators (category Zs) at both ends. Rejected inside it are line breaks (U+000A to U+000D, U+0085,
+        U+2028, U+2029), U+200D, and control, format, surrogate and noncharacter code points. A reason with no visible character is rejected too: it needs at least
+        one letter, number, punctuation mark or symbol (categories L, N, P, S) other than U+115F, U+1160, U+2800,
+        U+3164 and U+FFA0.
+    RegisteredAnswer:
+      type: object
+      additionalProperties: false
+      required:
+      - result
+      - engine
+      - control_id
+      - expires_on
+      - reference
+      properties:
+        result:
+          const: registered
+        engine:
+          const: hook
+        control_id:
+          type: string
+        expires_on:
+          type: string
+          format: date
+        reference:
+          type: string
+          description: Request ID, to find the request in the logs.
+    PreparedAnswer:
+      type: object
+      additionalProperties: false
+      required:
+      - result
+      - engine
+      - control_id
+      - expires_on
+      - reference
+      - entry
+      - repository_url
+      properties:
+        result:
+          const: prepared
+        engine:
+          const: checkov
+        control_id:
+          type: string
+        expires_on:
+          type: string
+          format: date
+        reference:
+          type: string
+          description: Request ID, to find the request in the logs.
+        entry:
+          type: string
+          description: 'One item of the list of `exceptions.yaml`, to copy as it is, ending in a line feed. The first
+            line starts with `- ` and the others with two spaces. Keys, in this order: `repo`, `branch`, `control`,
+            `resource` (only when given), `reason`, `expires`. Every value is between double quotes, with `"` and `\`
+            escaped.'
+        repository_url:
+          type: string
+          format: uri
+          description: The rules repository, where the entry is added with a pull request.
+    SimulatedAnswer:
+      type: object
+      additionalProperties: false
+      required:
+      - result
+      - engine
+      - control_id
+      - expires_on
+      - reference
+      properties:
+        result:
+          const: simulated
+        engine:
+          enum:
+          - hook
+          - checkov
+        control_id:
+          type: string
+        expires_on:
+          type: string
+          format: date
+        reference:
+          type: string
+          description: Request ID, to find the request in the logs.
+    InvalidRequestError:
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      - reference
+      - errors
+      properties:
+        code:
+          const: invalid_request
+        reference:
+          type: string
+        errors:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/FieldProblem'
+    FieldProblem:
+      type: object
+      additionalProperties: false
+      required:
+      - field
+      - problem
+      description: |
+        `body` has `invalid_json` (not a JSON object in UTF-8, or another content type) and `unknown_field` (the name
+        is not repeated). Any other field has `required` (missing, or empty; for `reason`, empty after trimming) and
+        `format` (not text, `null`, or not the expected form); an empty `resource` is `format`, because it is left out to
+        cover every resource. Besides those:
+        - `engine`: `not_in_control`. With a missing or unknown engine only `engine` and `body` are reported.
+        - `control_id`: `not_in_catalog`. `region` and `logical_id` are then not checked against the control.
+        - `account_id`, `region`, `stack_name`, `logical_id`, `resource`: `wildcard` (`*` or `?`), before `format`.
+        - `region`: `not_in_control`.
+        - `logical_id`: `not_allowed`, for a control evaluated per stack, whatever the value.
+        - `expires_on`: `not_a_date`, `before_first_date`, `after_last_date`.
+        - `reason`: `multiline`, `combined_emoji` (U+200D), `hidden_character`, `too_short`, `too_long`, in this order
+          of precedence.
+      properties:
+        field:
+          enum:
+          - body
+          - engine
+          - control_id
+          - expires_on
+          - reason
+          - account_id
+          - region
+          - stack_name
+          - logical_id
+          - repo
+          - branch
+          - resource
+        problem:
+          enum:
+          - invalid_json
+          - unknown_field
+          - required
+          - format
+          - not_in_control
+          - not_in_catalog
+          - not_allowed
+          - wildcard
+          - not_a_date
+          - before_first_date
+          - after_last_date
+          - multiline
+          - combined_emoji
+          - hidden_character
+          - too_short
+          - too_long
+    DuplicateError:
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      - reference
+      - expires_on
+      properties:
+        code:
+          const: duplicate
+        reference:
+          type: string
+        expires_on:
+          type: string
+          format: date
+          description: Expiry date of the existing exception. Nothing else of it is returned.
+    TooLargeError:
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      - reference
+      properties:
+        code:
+          const: too_large
+        reference:
+          type: string
+    NotConfirmedError:
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      - reference
+      properties:
+        code:
+          const: not_confirmed
+        reference:
+          type: string
     SourceState:
       type: object
       additionalProperties: false

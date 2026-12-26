@@ -31,6 +31,12 @@ class WebBrowser implements Browser {
     );
   }
 
+  late final JSFunction _beforeUnload = ((web.BeforeUnloadEvent event) {
+    event.preventDefault();
+    // For the browsers that ignore the call above.
+    event.returnValue = 'unsaved';
+  }).toJS;
+
   static const String _key = 'controls-portal.login';
   static const String _toolKey = 'controls-portal.tool';
   final web.BroadcastChannel _channel = web.BroadcastChannel(
@@ -55,6 +61,17 @@ class WebBrowser implements Browser {
 
   @override
   void leaveTo(Uri address) => web.window.location.replace(address.toString());
+
+  @override
+  void openTab(Uri address) {
+    web.window.open(address.toString(), '_blank', 'noopener,noreferrer');
+  }
+
+  /// The same listener is added once, however often it is asked.
+  @override
+  void askBeforeLeaving({required bool ask}) => ask
+      ? web.window.addEventListener('beforeunload', _beforeUnload)
+      : web.window.removeEventListener('beforeunload', _beforeUnload);
 
   void reload() => web.window.location.reload();
 

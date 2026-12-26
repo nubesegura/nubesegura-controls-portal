@@ -1,5 +1,8 @@
 """Rules of the application stack that no linter knows."""
 
+import json
+import shutil
+import subprocess
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
@@ -63,10 +66,14 @@ def resources(kind: str, mode: str = "sample", stage: str = "prepare") -> dict[s
     }
 
 
-def test_both_routes_require_the_token() -> None:
+def test_every_route_requires_the_token() -> None:
     routes = resources("AWS::ApiGatewayV2::Route").values()
 
-    assert sorted(route["RouteKey"] for route in routes) == ["GET /api/catalog", "GET /api/exceptions"]
+    assert sorted(route["RouteKey"] for route in routes) == [
+        "GET /api/catalog",
+        "GET /api/exceptions",
+        "POST /api/exception-registrations",
+    ]
     assert all(route["AuthorizationType"] == "JWT" and route["AuthorizerId"] for route in routes)
 
 
@@ -105,6 +112,12 @@ def test_the_real_mode_adds_only_these_permissions_on_data() -> None:
         return [statement for statement in statements_of(role) if statement not in sample]
 
     assert added("CatalogRole") == [allow("ReadPublishedCatalog", "s3:GetObject", catalog)]
+    # The directory, its key and the own log group, in both modes.
+    own_logs = allow(
+        "OwnLogs", ["logs:CreateLogStream", "logs:PutLogEvents"], {"Fn::GetAtt": ["RegisterLogGroup", "Arn"]}
+    )
+    assert added("RegisterRole") == []
+    assert statements_of("RegisterRole") == [*statements_of("CatalogRole", "sample")[:-1], own_logs]
     assert added("ExceptionsRole") == [
         allow("ReadExceptionsCopy", "s3:GetObject", exceptions),
         allow("ScanHooksExceptions", "dynamodb:Scan", {"Fn::Sub": [table, region]}),
@@ -245,3 +258,153 @@ def test_the_own_address_stops_without_its_certificate() -> None:
     assert [item["Assert"] for item in rule["Assertions"]] == [
         {"Fn::Not": [{"Fn::Equals": [{"Ref": "SiteCertificateArn"}, ""]}]}
     ]
+
+
+def test_only_the_route_invokes_the_registration_function() -> None:
+    policy = resources("AWS::Lambda::ResourcePolicy")["RegisterResourcePolicy"]
+    allow_route, deny = policy["PolicyDocument"]["Statement"]
+    arn = {"Fn::GetAtt": ["RegisterFunction", "Arn"]}
+    route = {
+        "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/POST"
+        "/api/exception-registrations"
+    }
+
+    assert policy["ResourceArn"] == arn
+    assert allow_route["Principal"] == {"Service": "apigateway.amazonaws.com"}
+    assert allow_route["Condition"]["ArnLike"] == {"aws:SourceArn": route}
+    assert deny["Effect"] == "Deny" and deny["Principal"] == "*"
+    assert list(deny["Action"]) == ["lambda:InvokeFunction", "lambda:InvokeFunctionUrl"]
+    assert deny["Resource"] == [arn, {"Fn::Sub": "${RegisterFunction.Arn}:*"}]
+    assert deny["Condition"] == {"ArnNotLike": {"aws:SourceArn": route}}
+    # Both resource types write the same policy.
+    permitted = [item["FunctionName"] for item in resources("AWS::Lambda::Permission").values()]
+    assert {"Ref": "RegisterFunction"} not in permitted
+
+
+def test_the_audit_records_are_protected_whatever_the_parameters_say() -> None:
+    template = load()["Resources"]
+    bucket, policy = template["DataBucket"], template["DataBucketPolicy"]
+    statements = [
+        item
+        for item in policy["Properties"]["PolicyDocument"]["Statement"]
+        if item.get("Sid", "").startswith("DenyAudit")
+    ]
+    rules = bucket["Properties"]["LifecycleConfiguration"]["Rules"]
+    rule = next(item for item in rules if item["Id"] == "expire-audit-records")
+
+    assert "Condition" not in bucket and "Condition" not in policy
+    assert "Condition" not in template["RegisterResourcePolicy"]
+    assert "Fn::If" not in json.dumps([statements, rule])
+    assert [item["Sid"] for item in statements] == [
+        "DenyAuditReadExceptNamedReaders",
+        "DenyAuditWriteExceptRegistration",
+        "DenyAuditOverwrite",
+        "DenyAuditDeleteExceptAdministrators",
+    ]
+    assert all(item["Effect"] == "Deny" and item["Principal"] == "*" for item in statements)
+    assert all(item["Resource"] == {"Fn::Sub": "${DataBucket.Arn}/audit/*"} for item in statements)
+    account = "arn:${AWS::Partition}:iam::${AWS::AccountId}:"
+    region = {"R": {"Fn::Join": ["", {"Fn::Split": ["-", {"Ref": "AWS::Region"}]}]}}
+    break_glass = {"Fn::Sub": [account + "role/iamr-${R}-baseline-breakglass-org", region]}
+    root = {"Fn::Sub": account + "root"}
+    sec_ops = {"Fn::Sub": account + "role/aws-reserved/sso.amazonaws.com/us-east-2/AWSReservedSSO_SecOps_*"}
+    register = {"Fn::Sub": [account + "role/iamr-${R}-ctrlportal-register-org", region]}
+
+    def except_for(principals: Any) -> dict[str, Any]:
+        return {"ArnNotLike": {"aws:PrincipalArn": principals}}
+
+    assert [(list(item["Action"]) if isinstance(item["Action"], list) else item["Action"]) for item in statements] == [
+        ["s3:GetObject", "s3:GetObjectVersion"],
+        ["s3:PutObject", "s3:ReplicateObject"],
+        "s3:PutObject",
+        ["s3:DeleteObject", "s3:DeleteObjectVersion", "s3:ReplicateDelete"],
+    ]
+    assert [item["Condition"] for item in statements] == [
+        except_for([break_glass, root, sec_ops]),
+        except_for(register),
+        {"Null": {"s3:if-none-match": "true"}},
+        except_for([break_glass, root]),
+    ]
+    assert rule["Status"] == "Enabled"
+    assert (rule["Prefix"], rule["ExpirationInDays"]) == ("audit/", 90)
+    assert rule["NoncurrentVersionExpiration"] == {"NoncurrentDays": 1}
+
+
+def test_a_failed_registration_raises_the_alarm() -> None:
+    failures = resources("AWS::Logs::MetricFilter")["RegisterFailureFilter"]
+    alarm = resources("AWS::CloudWatch::Alarm")["RegisterFailuresAlarm"]
+    events = ("audit_failed", "not_confirmed", "source_unavailable")
+
+    assert failures["FilterPattern"] == "{ " + " || ".join(f'$.event = "{name}"' for name in events) + " }"
+    assert failures["LogGroupName"] == {"Ref": "RegisterLogGroup"}
+    assert alarm["AlarmActions"] == [{"Ref": "AlertTopic"}]
+    counted = [item["MetricStat"]["Metric"]["MetricName"] for item in alarm["Metrics"] if "MetricStat" in item]
+    assert counted == [failures["MetricTransformations"][0]["MetricName"], "Errors"]
+    assert alarm["Metrics"][-1]["Expression"] == "failures + errors" and alarm["Threshold"] == 1
+
+
+@pytest.mark.parametrize("stage", ["prepare", "both", "own"])
+@pytest.mark.parametrize("mode", ["sample", "real"])
+def test_post_is_allowed_only_with_the_guard(mode: str, stage: str) -> None:
+    distribution = resources("AWS::CloudFront::Distribution", mode, stage)["Distribution"]["DistributionConfig"]
+    behaviors = [distribution["DefaultCacheBehavior"], *distribution["CacheBehaviors"]]
+    with_post = [item for item in behaviors if "POST" in item["AllowedMethods"]]
+
+    assert [item["PathPattern"] for item in with_post] == ["/api/*"]
+    assert with_post[0]["FunctionAssociations"] == [
+        {
+            "EventType": "viewer-request",
+            "FunctionARN": {"Fn::GetAtt": ["ApiGuardFunction", "FunctionMetadata.FunctionARN"]},
+        }
+    ]
+    assert resources("AWS::CloudFront::Function", mode, stage)["ApiGuardFunction"]["AutoPublish"] is True
+
+
+REGISTRATION = "/api/exception-registrations"
+
+
+def length(value: str, *more: str) -> dict[str, Any]:
+    """The `content-length` header as CloudFront gives it to a function."""
+    header: dict[str, Any] = {"value": value}
+    if more:
+        header["multiValue"] = [{"value": item} for item in (value, *more)]
+    return {"content-length": header}
+
+
+@pytest.mark.parametrize(
+    ("method", "uri", "headers", "status"),
+    [
+        ("POST", REGISTRATION, length("1"), None),
+        ("POST", REGISTRATION, length("8192"), None),
+        ("POST", REGISTRATION, length("8193"), 413),
+        ("POST", REGISTRATION, length("0"), 411),
+        ("POST", REGISTRATION, {}, 411),
+        ("POST", REGISTRATION, length("5", "5"), 411),
+        ("POST", REGISTRATION, length("5, 5"), 411),
+        ("POST", REGISTRATION, length("1e3"), 411),
+        ("POST", REGISTRATION, length("-1"), 411),
+        ("POST", REGISTRATION, {**length("5"), "transfer-encoding": {"value": "chunked"}}, 411),
+        ("POST", "/api/exceptions", length("5"), 404),
+        ("POST", REGISTRATION + "/", length("5"), 404),
+        ("PUT", REGISTRATION, length("5"), 405),
+        ("DELETE", "/api/exceptions", {}, 405),
+        ("OPTIONS", REGISTRATION, {}, 405),
+        ("HEAD", "/api/catalog", {}, 405),
+        ("GET", "/api/catalog", {}, None),
+        ("GET", "/api/exceptions", {"authorization": {"value": "token"}}, None),
+    ],
+)
+def test_the_edge_guard(method: str, uri: str, headers: dict[str, Any], status: int | None) -> None:
+    """Runs the code of the template. `None`: the request goes on to the API as it came."""
+    node = shutil.which("node")
+    assert node, "Node.js is required to run the code of the CloudFront function"
+    code = resources("AWS::CloudFront::Function")["ApiGuardFunction"]["FunctionCode"]
+    request = {"method": method, "uri": uri, "headers": headers}
+    call = "process.stdout.write(JSON.stringify(handler({request: JSON.parse(process.argv[1])})))"
+    script = [node, "-e", f"{code}\n{call}", json.dumps(request)]
+    result = json.loads(subprocess.run(script, capture_output=True, text=True, timeout=30, check=True).stdout)  # noqa: S603
+
+    if status is None:
+        assert result == request
+    else:
+        assert result["statusCode"] == status and set(result) == {"statusCode", "statusDescription"}
