@@ -539,8 +539,14 @@ Resources:
       AuthorizerId: !Ref Authorizer
       Target: !Sub integrations/${ExceptionsIntegration}
 
+  # Retained: when it leaves the stack, its statement stays on the function until a resource policy replaces it. The
+  # metadata makes the change set see the two policies; see "Permission of the exceptions function" in the runbook.
   ExceptionsPermission:
     Type: AWS::Lambda::Permission
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      retention: Retained until a resource policy of the function replaces it
     Properties:
       FunctionName: !Ref ExceptionsFunction
       Action: lambda:InvokeFunction

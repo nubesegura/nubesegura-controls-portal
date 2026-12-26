@@ -215,6 +215,62 @@ Both are expected until its first publication; do not add `ListBucket`.
 Revert the change with a pull request into `main`, then `apply` the plan of the new `deploy` run. `main` then matches
 what runs. An older plan cannot be applied.
 
+One change is not undone by a revert: see "Permission of the exceptions function".
+
+## Permission of the exceptions function
+
+The permission that lets the API invoke the exceptions function (`ExceptionsPermission`) moves to a resource policy
+(`AWS::Lambda::ResourcePolicy`) in two deployments, each with its own pull request, `deploy` and `apply`. A function has
+one policy and both resource types write it. Use only `deploy` and `apply`: do not edit the policy by hand.
+
+### Deployment 1: retain the permission
+
+The permission gets `DeletionPolicy` and `UpdateReplacePolicy` `Retain`. The API keeps working: the policy of the
+function is not touched.
+
+The plan must show `ExceptionsPermission` as **Modify** with replacement `False`, and nothing added, removed or replaced.
+Functions can also show as modified when the build of their code differs, with rows that depend on them. Stop, and do
+not `apply`, if a permission shows as replaced or may be replaced, or if the plan says that the application stack has no
+changes: without this deployment the next one would delete the statement.
+
+Go on only when the stack is `UPDATE_COMPLETE` and the deployed template shows both policies. `UPDATE_COMPLETE` alone
+does not show that they were recorded. This only reads:
+
+```
+aws cloudformation get-template --stack-name stk-useast2-ctrlportal-app-org --template-stage Processed \
+  --region us-east-2 --profile <profile> --query "TemplateBody.Resources.ExceptionsPermission"
+```
+
+The answer must hold `"DeletionPolicy": "Retain"` and `"UpdateReplacePolicy": "Retain"`. If it is `null`, run it again
+without `--query` and look for `ExceptionsPermission` in the template.
+
+**Way back.** If `apply` fails, CloudFormation rolls back and nothing needs repair: correct the cause, run `deploy` and
+`apply` again. After a successful `apply` it can stay as it is.
+
+### Deployment 2: the resource policy replaces it
+
+`ExceptionsPermission` leaves the template (CloudFormation does not delete its statement) and the resource policy is
+added: it allows the API route and denies every other invocation. Deploy it alone, with sample data. Then sign in and
+read the exceptions list: an answer of 401 without a token proves nothing.
+
+**Way back after a failed `apply`** (`UPDATE_ROLLBACK_COMPLETE`). Read the list first.
+
+- It reads: nothing to repair. Correct the cause and deploy again.
+- It answers 5xx: the rollback removed the new policy, and with it the permission. CloudFormation still counts the old
+  permission as present, so applying the previous template again repairs nothing. In one pull request:
+  1. Revert the pull request of deployment 2: the resource policy of the exceptions function leaves the template and the
+     permission comes back. Never deploy both resource types for one function.
+  2. Give the permission a **new logical ID** (for example `ExceptionsInvokePermission`) with the same properties, both
+     `Retain` policies and the same metadata.
+  3. Use the new name in the test of the permission in `tests/test_templates.py`.
+
+  Then `deploy` and `apply`, and read the list.
+
+**Way back after a successful `apply`.** Use it only when the signed-in read of the exceptions list fails. Keep the
+resource policy and remove only its `Deny` statement, in one pull request that also changes the test that asserts that
+statement; then `deploy` and `apply`, and read the list. The `Allow` of the API route stays. Do not remove the resource
+from the template: that deletes the whole policy of the function, also a permission added in the same update.
+
 ## Rebuild after the application stack was deleted
 
 Deleting the stack keeps the data bucket with its policy, the user pool, and the log groups
