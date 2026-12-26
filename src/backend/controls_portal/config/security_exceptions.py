@@ -6,6 +6,7 @@ from typing import Any
 
 from controls_portal.adapters.inbound.api import App
 from controls_portal.adapters.inbound.security_exceptions import ROUTE, exceptions_app
+from controls_portal.adapters.outbound.not_connected import NotConnected
 from controls_portal.adapters.outbound.real_exceptions import (
     ExceptionsTable,
     PublishedExceptions,
@@ -35,10 +36,14 @@ def build_exceptions(
     def wire(settings: Settings, authorizer: Authorizer) -> App:
         readers: list[SourceReader]
         if settings.data_mode == "real":
-            readers = [
-                ExceptionsTable(table_client or create_table_client(), settings.exceptions_table),
-                PublishedExceptions(store or S3DocumentStore(create_reader_client(), settings.data_bucket)),
-            ]
+            # The table of the hooks is connected by having its name; the copy of the Checkov file, by the parameter.
+            table: SourceReader = NotConnected("hook")
+            if settings.exceptions_table:
+                table = ExceptionsTable(table_client or create_table_client(), settings.exceptions_table)
+            copy: SourceReader = NotConnected("checkov")
+            if "checkov" in settings.connected_sources:
+                copy = PublishedExceptions(store or S3DocumentStore(create_reader_client(), settings.data_bucket))
+            readers = [table, copy]
         else:
             readers = [
                 SampleExceptions(source, settings.samples_dir / f"exceptions-{source}.json", _today)
@@ -46,4 +51,4 @@ def build_exceptions(
             ]
         return exceptions_app(authorizer, ReadExceptions(readers), settings.data_mode, _today)
 
-    return build(environ, ROUTE, wire, directory, ("DATA_BUCKET", "EXCEPTIONS_TABLE"))
+    return build(environ, ROUTE, wire, directory, ("DATA_BUCKET",))

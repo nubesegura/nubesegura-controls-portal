@@ -49,16 +49,16 @@ def in_mode(node: Any, holds: dict[str, bool]) -> Any:
     return node
 
 
-def conditions(template: Any, mode: str, stage: str) -> dict[str, bool]:
+def conditions(template: Any, mode: str, stage: str, key: str = "key-arn") -> dict[str, bool]:
     # The key has a value in both modes: the sample mode must give nothing even then.
     certificate = "" if stage == "prepare" else "certificate-arn"
-    values = {"DataMode": mode, "HooksTableKeyArn": "key-arn", "AddressStage": stage, "SiteCertificateArn": certificate}
+    values = {"DataMode": mode, "HooksTableKeyArn": key, "AddressStage": stage, "SiteCertificateArn": certificate}
     return {name: value_of(node, template, values) for name, node in template["Conditions"].items()}
 
 
-def resources(kind: str, mode: str = "sample", stage: str = "prepare") -> dict[str, Any]:
+def resources(kind: str, mode: str = "sample", stage: str = "prepare", key: str = "key-arn") -> dict[str, Any]:
     template = load()
-    holds = conditions(template, mode, stage)
+    holds = conditions(template, mode, stage, key)
     return {
         name: in_mode(item["Properties"], holds)
         for name, item in template["Resources"].items()
@@ -155,12 +155,40 @@ def test_the_publisher_role_invokes_one_function_with_an_exact_subject() -> None
     ]
 
 
+def test_without_the_hooks_key_there_is_no_table_and_no_permission_on_it() -> None:
+    role = resources("AWS::IAM::Role", "real", key="")["ExceptionsRole"]
+    sids = [statement["Sid"] for statement in role["Policies"][0]["PolicyDocument"]["Statement"]]
+    variables = resources("AWS::Serverless::Function", "real", key="")["ExceptionsFunction"]["Environment"]
+
+    assert sids == ["GroupLookup", "InstanceKey", "ReadExceptionsCopy", "OwnLogs"]
+    assert "EXCEPTIONS_TABLE" not in variables["Variables"]
+
+
+@pytest.mark.parametrize("name", ["CatalogFunction", "ExceptionsFunction", "RegisterFunction"])
+def test_the_connected_sources_reach_the_functions_only_with_real_data(name: str) -> None:
+    def variables(mode: str) -> dict[str, Any]:
+        found: dict[str, Any] = resources("AWS::Serverless::Function", mode)[name]["Environment"]["Variables"]
+        return found
+
+    parameter = load()["Parameters"]["ConnectedSources"]
+    assert (parameter["Default"], parameter["AllowedValues"]) == ("none", ["none", "hook", "checkov", "both"])
+    assert variables("real")["CONNECTED_SOURCES"] == {"Ref": "ConnectedSources"}
+    assert "CONNECTED_SOURCES" not in variables("sample")
+    assert ("DATA_BUCKET" in variables("real")) == (name != "RegisterFunction")
+
+
+def test_a_source_that_is_not_connected_raises_no_alarm() -> None:
+    patterns = [item["FilterPattern"] for item in resources("AWS::Logs::MetricFilter", "real").values()]
+
+    assert patterns and not [pattern for pattern in patterns if "source_not_connected" in pattern]
+
+
 def test_the_real_mode_stops_without_its_values() -> None:
     rule = load()["Rules"]["RealModeValues"]
 
     assert rule["RuleCondition"] == {"Fn::Equals": [{"Ref": "DataMode"}, "real"]}
     assert [item["Assert"] for item in rule["Assertions"]] == [
-        {"Fn::Not": [{"Fn::Equals": [{"Ref": name}, ""]}]} for name in ("HooksTableKeyArn", "PublisherSubject")
+        {"Fn::Not": [{"Fn::Equals": [{"Ref": name}, ""]}]} for name in ("PublisherSubject",)
     ]
 
 

@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from controls_portal.adapters.inbound.api import App
 from controls_portal.adapters.inbound.catalog import ROUTE, catalog_app
+from controls_portal.adapters.outbound.not_connected import NotConnected
 from controls_portal.adapters.outbound.published_documents import PublishedCatalog
 from controls_portal.adapters.outbound.s3_documents import S3DocumentStore, create_reader_client
 from controls_portal.adapters.outbound.sample_documents import SampleDocument
@@ -26,7 +27,10 @@ def build_catalog(
         readers: list[SourceReader]
         if settings.data_mode == "real":
             bucket = store or S3DocumentStore(create_reader_client(), settings.data_bucket)
-            readers = [PublishedCatalog(source, bucket) for source in _SOURCES]
+            readers = [
+                PublishedCatalog(source, bucket) if source in settings.connected_sources else NotConnected(source)
+                for source in _SOURCES
+            ]
         else:
             readers = [SampleDocument(source, settings.samples_dir / f"catalog-{source}.json") for source in _SOURCES]
         return catalog_app(authorizer, ReadCatalog(readers), settings.data_mode)

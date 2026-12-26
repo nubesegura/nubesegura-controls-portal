@@ -86,18 +86,13 @@ jobs:
       # The mode is public. Stops here, before any step that reaches AWS.
       - name: Check the values of the real mode
         env:
-          HOOKS_TABLE_KEY_ARN: ${{ secrets.HOOKS_TABLE_KEY_ARN }}
           PUBLISHER_SUBJECT: ${{ secrets.PUBLISHER_SUBJECT }}
         run: |
           set -euo pipefail
           mode="$(jq -er .DataMode parameters/org.json)"
-          if [[ $mode == real ]]; then
-            for name in HOOKS_TABLE_KEY_ARN PUBLISHER_SUBJECT; do
-              if [[ -z ${!name} ]]; then
-                echo "::error::The secret $name is missing and the real mode needs it"
-                exit 1
-              fi
-            done
+          if [[ $mode == real && -z $PUBLISHER_SUBJECT ]]; then
+            echo "::error::The secret PUBLISHER_SUBJECT is missing and the real mode needs it"
+            exit 1
           fi
       - name: Read the toolchain versions
         id: versions

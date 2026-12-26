@@ -533,11 +533,12 @@ components:
         end of that day (UTC).'
     Reason:
       type: string
-      description: One paragraph of 10 to 500 Unicode code points after trimming tab, line feed, carriage return and
-        space separators (category Zs) at both ends. Rejected inside it are line breaks (U+000A to U+000D, U+0085,
-        U+2028, U+2029), U+200D, and control, format, surrogate and noncharacter code points. A reason with no visible character is rejected too: it needs at least
-        one letter, number, punctuation mark or symbol (categories L, N, P, S) other than U+115F, U+1160, U+2800,
-        U+3164 and U+FFA0.
+      description: >-
+        One paragraph of 10 to 500 Unicode code points after trimming tab, line feed, carriage return and space
+        separators (category Zs) at both ends. Rejected inside it are line breaks (U+000A to U+000D, U+0085, U+2028,
+        U+2029), U+200D, and control, format, surrogate and noncharacter code points. A reason with no visible
+        character is rejected too: it needs at least one letter, number, punctuation mark or symbol (categories L, N,
+        P, S) other than U+115F, U+1160, U+2800, U+3164 and U+FFA0.
     RegisteredAnswer:
       type: object
       additionalProperties: false
@@ -741,6 +742,7 @@ components:
           - checkov
         status:
           type: string
+          description: '`unavailable`: the source does not answer or is not connected yet.'
           enum:
           - available
           - unavailable

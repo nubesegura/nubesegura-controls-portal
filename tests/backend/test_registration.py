@@ -109,6 +109,7 @@ def use_case(recorder: Recorder, *, unavailable: str = "") -> RegisterException:
         {"hook": recorder, "checkov": recorder},
         recorder,
         lambda: datetime(2026, 12, 25, 23, 0, tzinfo=UTC),
+        ("hook", "checkov"),
     )
 
 
@@ -163,6 +164,7 @@ def test_a_simulation_does_not_check_duplicates(case: dict[str, Any]) -> None:
         destinations,
         NoAudit(),
         lambda: datetime(2026, 12, 25, tzinfo=UTC),
+        destinations,
     )
 
     assert register(request(case), "sub-1", "ana", "ref-1").result == "simulated"

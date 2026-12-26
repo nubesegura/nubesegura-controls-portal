@@ -50,11 +50,12 @@ Until M4 is done the login does not work. That is expected.
   | `IDENTITY_STORE_ID` | IAM Identity Center, settings, identity source |
   | `INSTANCE_KEY_ARN` | KMS key of the Identity Center instance |
   | `GROUP_IDS` | One line of JSON that maps each of the seven group names to its group ID, without single quotes: `{"SecOps":"<id>", ...}` |
-  | `HOOKS_TABLE_KEY_ARN` | Real data only. ARN of the KMS key of the hooks exceptions table, `arn:aws:kms:<region>:<account-id>:key/<key-id>`. The owner of the hooks repository delivers it privately once the key exists |
+  | `HOOKS_TABLE_KEY_ARN` | Real data only; with a value the hooks table is connected (see "Real data, one source at a time"). ARN of the KMS key of the hooks exceptions table, `arn:aws:kms:<region>:<account-id>:key/<key-id>`. The owner of the hooks repository delivers it privately once the key exists |
   | `PUBLISHER_SUBJECT` | Real data only. OIDC subject of the `main` branch that publishes with the publisher role, `repo:<org>@<org-id>/<repo>@<repo-id>:ref:refs/heads/main`. The owner of the rules repository delivers it |
 
-  The last two may be missing while `DataMode` is `sample`. Create them before the pull request that changes it to
-  `real`: without them that deployment stops before any change in AWS.
+  The last two may be missing while `DataMode` is `sample`. Create `PUBLISHER_SUBJECT` before the pull request that
+  changes it to `real`: without it that deployment stops before any change in AWS. `HOOKS_TABLE_KEY_ARN` may stay
+  missing in real mode: the hooks table is then not connected.
 
 - Secret of the repository: `CHECKOV_RULES_READ_TOKEN` (fine-grained token, only the rules repository, contents read,
   with an expiry date).
@@ -135,6 +136,54 @@ An edge stack that failed or is missing later is planned and reviewed as usual.
 A file that a new build no longer has is kept until the following deployment, so that a page that is already open still
 finds it. A file that keeps its name is overwritten at once: an open page that loads it later gets the new version.
 
+## Real data, one source at a time
+
+A source that is not connected is shown as unavailable, never as an empty list. Its functions log
+`source_not_connected`, which raises no alarm. A connected source that fails logs `source_unavailable` and raises it.
+
+| Source | Connected by | What it feeds |
+|---|---|---|
+| Published documents of the hooks | `hook` or `both` in `ConnectedSources` of `parameters/org.json` | Hook controls |
+| Published documents of Checkov | `checkov` or `both` in `ConnectedSources` | Checkov controls and Checkov exceptions |
+| Exceptions table of the hooks | The secret `HOOKS_TABLE_KEY_ARN` | Hook exceptions |
+
+`ConnectedSources` is one of `none`, `hook`, `checkov` or `both`, and has no effect with sample data.
+
+**Before the switch.** The owner authorizes it, and all of this is checked:
+
+- Deployment 2 of "Permission of the exceptions function" is applied and its checks passed.
+- The live tests of sign-in and access passed, with a user of `SecOps` and with a signed-in user of another listed group,
+  who sees the catalog, no exceptions and no "New exception", and gets 403 on both exception routes.
+- The other requirements of the task that switches to real data are met.
+- The secret `HOOKS_TABLE_KEY_ARN` of the environment `infra` exists only if the hooks exceptions table exists (DynamoDB
+  console, us-east-2). The value that the stack already stores is hidden and the workflows cannot clear it: if the secret
+  was ever set without the table, stop and ask the owner.
+
+**Switch.** Change `DataMode` to `real` with `ConnectedSources` set to `none`: the publication function exists only with
+real data, so nothing is published yet. Until the first source is connected the catalog is unavailable for everybody,
+so publish and connect it on the same day.
+
+The hooks table does not depend on `ConnectedSources`. If the secret already has a value, or the stack already stores
+one, the table is connected by the switch itself.
+
+**Connect a published source.**
+
+1. Its owner publishes: the catalog, and for Checkov also the copy of the exceptions. The run must end green.
+2. Add the source to `ConnectedSources` with a pull request, then `deploy` and `apply`.
+3. Sign in and look at the catalog and, for Checkov, at the exceptions. The `data-source` alarm stays quiet.
+
+**Connect the hooks table.** Once the table exists, create the secret `HOOKS_TABLE_KEY_ARN`, then run `deploy` and
+`apply`. Read the exceptions list.
+
+**Ways back.**
+
+- A published source: take it out of `ConnectedSources` with a pull request, then `deploy` and `apply`. The stored
+  documents stay.
+- The hooks table: set `DataMode` to `sample` with a pull request, then `deploy` and `apply`. **Deleting the secret does
+  not disconnect the table:** a value that the workflow does not receive keeps what the stack stores. That stored value
+  also connects the table again at the next switch to `real`.
+- With `sample` the portal shows sample data for every source, and the publications fail until real data is back.
+
 ## Own address
 
 `AddressStage` in `parameters/org.json` moves the portal from the AWS address to `<site>`. Each change is one word in a
@@ -206,9 +255,9 @@ it can contain account IDs: read it in the CloudFormation console, tab Events, i
 A failed first creation removes its data bucket, user pool and audit log groups. They are kept only when a stack that
 was created successfully is deleted.
 
-With real data: the roles of the catalog and exceptions functions have no `s3:ListBucket`, so a document that was never
-published shows in their logs as `AccessDenied`, and the `data-source` alarm goes off and sends an email.
-Both are expected until its first publication; do not add `ListBucket`.
+With real data: the roles of the catalog and exceptions functions have no `s3:ListBucket`, so a connected document that
+was never published shows in their logs as `AccessDenied`, and the `data-source` alarm goes off and sends an email.
+Connect a source only after its first publication; do not add `ListBucket`.
 
 ## Rollback
 

@@ -1,6 +1,6 @@
 """Register one exception: validate, audit, send it to its engine and audit the result."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -9,10 +9,11 @@ from controls_portal.application.use_cases.read_catalog import Catalog
 from controls_portal.domain.errors import (
     AuditUnavailableError,
     CatalogUnavailableError,
+    EngineNotConnectedError,
     RegistrationUnavailableError,
 )
 from controls_portal.domain.fields import MAX_DAYS_AHEAD
-from controls_portal.domain.registration import Registration, creator_of, validate
+from controls_portal.domain.registration import ENGINES, Registration, creator_of, validate
 
 RESULT_ATTEMPTS = 2
 
@@ -32,14 +33,19 @@ class RegisterException:
         destinations: Mapping[str, Destination],
         audit: AuditTrail,
         now: Callable[[], datetime],
+        connected: Collection[str],
     ) -> None:
-        """`destinations` has only the engines that accept registrations now."""
+        """`destinations` has only the engines that accept registrations now; `connected`, those with their source."""
+        self._connected = connected
         self._read_catalog = read_catalog
         self._destinations = destinations
         self._audit = audit
         self._now = now
 
     def __call__(self, body: Mapping[str, object], sub: str, user_name: str, reference: str) -> Registered:
+        engine = body.get("engine")
+        if isinstance(engine, str) and engine in ENGINES and engine not in self._connected:
+            raise EngineNotConnectedError(engine)
         if not self._destinations:
             raise RegistrationUnavailableError("NotAccepted")
         catalog = self._read_catalog()

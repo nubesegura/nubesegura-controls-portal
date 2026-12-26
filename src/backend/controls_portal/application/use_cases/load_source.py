@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from controls_portal.application.ports.sources import SourceReader, StoredEnvelope
-from controls_portal.domain.errors import SourceUnavailableError
+from controls_portal.domain.errors import SourceNotConnectedError, SourceUnavailableError
 from controls_portal.domain.fields import SCHEMA_VERSION, is_timestamp
 
 RecordCheck = Callable[[object, str], str | None]
@@ -19,6 +19,8 @@ class SourceState:
     available: bool
     published_at: str | None = None
     records_left_out: int = 0
+    # False for a source that the deployment does not connect yet.
+    connected: bool = True
 
 
 @dataclass(frozen=True)
@@ -37,6 +39,8 @@ def load_source(reader: SourceReader, check: RecordCheck, *, dated: bool) -> Loa
 
     try:
         document = reader.read()
+    except SourceNotConnectedError:
+        return LoadedSource(SourceState(reader.source, available=False, connected=False))
     except SourceUnavailableError as error:
         return unavailable(str(error))
     left_out_before = 0

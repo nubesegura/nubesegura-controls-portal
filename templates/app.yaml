@@ -59,7 +59,9 @@ Parameters:
     AllowedPattern: '^[{].+[}]$'
   HooksTableKeyArn:
     Type: String
-    Description: ARN of the customer managed KMS key of the exceptions table of the hooks. Real mode only.
+    Description: >-
+      ARN of the customer managed KMS key of the exceptions table of the hooks. Real mode only: with a value, the table
+      is connected.
     NoEcho: true
     Default: ""
     AllowedPattern: "^$|^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[A-Za-z0-9-]+$"
@@ -70,13 +72,19 @@ Parameters:
     Default: ""
     AllowedPattern: "^$|^repo:[A-Za-z0-9-]+@[0-9]+/[A-Za-z0-9._-]+@[0-9]+:ref:refs/heads/main$"
 
+  ConnectedSources:
+    Type: String
+    Description: >-
+      Sources whose published documents are read, in real mode only. Add each one after its first publication; a source
+      left out is shown as unavailable, without alarm.
+    AllowedValues: [none, hook, checkov, both]
+    Default: none
+
 # A missing value stops the real mode before any change.
 Rules:
   RealModeValues:
     RuleCondition: !Equals [!Ref DataMode, real]
     Assertions:
-      - Assert: !Not [!Equals [!Ref HooksTableKeyArn, ""]]
-        AssertDescription: HooksTableKeyArn is required in real mode.
       - Assert: !Not [!Equals [!Ref PublisherSubject, ""]]
         AssertDescription: PublisherSubject is required in real mode.
   OwnAddressValues:
@@ -92,7 +100,7 @@ Conditions:
   IsReal: !Equals [!Ref DataMode, real]
   # Rules already require the certificate outside prepare; the distribution that names it needs one.
   HasOwnCertificate: !And [!Not [!Condition IsPrepare], !Not [!Equals [!Ref SiteCertificateArn, ""]]]
-  # Rules already require the key in real mode; the statement that names it needs one.
+  # The table of the hooks is connected once its key has a value.
   HasHooksKey: !And [!Condition IsReal, !Not [!Equals [!Ref HooksTableKeyArn, ""]]]
 
 Resources:
@@ -713,6 +721,7 @@ Resources:
           IDENTITY_STORE_ID: !Ref IdentityStoreId
           GROUP_IDS: !Ref GroupIds
           DATA_MODE: !Ref DataMode
+          CONNECTED_SOURCES: !If [IsReal, !Ref ConnectedSources, !Ref "AWS::NoValue"]
           DATA_BUCKET: !If [IsReal, !Ref DataBucket, !Ref "AWS::NoValue"]
       Tags:
         team-owner: nube-segura
@@ -786,7 +795,7 @@ Resources:
                   Resource: !Sub ${DataBucket.Arn}/exceptions/*
                 - !Ref AWS::NoValue
               - !If
-                - IsReal
+                - HasHooksKey
                 - Sid: ScanHooksExceptions
                   Effect: Allow
                   Action: dynamodb:Scan
@@ -850,9 +859,10 @@ Resources:
           IDENTITY_STORE_ID: !Ref IdentityStoreId
           GROUP_IDS: !Ref GroupIds
           DATA_MODE: !Ref DataMode
+          CONNECTED_SOURCES: !If [IsReal, !Ref ConnectedSources, !Ref "AWS::NoValue"]
           DATA_BUCKET: !If [IsReal, !Ref DataBucket, !Ref "AWS::NoValue"]
           EXCEPTIONS_TABLE: !If
-            - IsReal
+            - HasHooksKey
             - !Sub ["tb-${R}-cfnhooks-exceptions-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
             - !Ref AWS::NoValue
       Tags:
@@ -956,6 +966,7 @@ Resources:
           IDENTITY_STORE_ID: !Ref IdentityStoreId
           GROUP_IDS: !Ref GroupIds
           DATA_MODE: !Ref DataMode
+          CONNECTED_SOURCES: !If [IsReal, !Ref ConnectedSources, !Ref "AWS::NoValue"]
       Tags:
         team-owner: nube-segura
         project-name: nubesegura-controls-portal

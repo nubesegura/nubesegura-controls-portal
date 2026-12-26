@@ -129,7 +129,10 @@ def source_states(loaded: list[LoadedSource]) -> list[dict[str, Any]]:
     states = []
     for item in loaded:
         state = item.state
-        if not state.available:
+        if not state.connected:
+            # Expected until the source is connected: no alarm reads this event.
+            _log.warning("source_not_connected", extra={"source": state.source})
+        elif not state.available:
             # The metric filter of the failure alarm reads this event.
             _log.error("source_unavailable", extra={"source": state.source, "reason": item.unavailable_reason})
         for reason in item.left_out_reasons:
