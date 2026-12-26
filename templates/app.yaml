@@ -522,8 +522,10 @@ Resources:
       SourceAccount: !Ref "AWS::AccountId"
       SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/catalog
 
+  # After the policy: a new function is ready for the API before the integration points to it.
   ExceptionsIntegration:
     Type: AWS::ApiGatewayV2::Integration
+    DependsOn: ExceptionsResourcePolicy
     Properties:
       ApiId: !Ref Api
       IntegrationType: AWS_PROXY
@@ -539,20 +541,37 @@ Resources:
       AuthorizerId: !Ref Authorizer
       Target: !Sub integrations/${ExceptionsIntegration}
 
-  # Retained: when it leaves the stack, its statement stays on the function until a resource policy replaces it. The
-  # metadata makes the change set see the two policies; see "Permission of the exceptions function" in the runbook.
-  ExceptionsPermission:
-    Type: AWS::Lambda::Permission
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Metadata:
-      retention: Retained until a resource policy of the function replaces it
+  # The whole policy of the function, as the one of the registration below. No AWS::Lambda::Permission for it.
+  ExceptionsResourcePolicy:
+    Type: AWS::Lambda::ResourcePolicy
     Properties:
-      FunctionName: !Ref ExceptionsFunction
-      Action: lambda:InvokeFunction
-      Principal: apigateway.amazonaws.com
-      SourceAccount: !Ref "AWS::AccountId"
-      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/exceptions
+      ResourceArn: !GetAtt ExceptionsFunction.Arn
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowApiRoute
+            Effect: Allow
+            Principal:
+              Service: apigateway.amazonaws.com
+            Action: lambda:InvokeFunction
+            Resource: !GetAtt ExceptionsFunction.Arn
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref "AWS::AccountId"
+              ArnLike:
+                aws:SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/exceptions
+          - Sid: DenyOtherInvocation
+            Effect: Deny
+            Principal: "*"
+            Action:
+              - lambda:InvokeFunction
+              - lambda:InvokeFunctionUrl
+            Resource:
+              - !GetAtt ExceptionsFunction.Arn
+              - !Sub ${ExceptionsFunction.Arn}:*
+            Condition:
+              ArnNotLike:
+                aws:SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/exceptions
 
   RegisterIntegration:
     Type: AWS::ApiGatewayV2::Integration
@@ -831,7 +850,8 @@ Resources:
   ExceptionsFunction:
     Type: AWS::Serverless::Function
     Properties:
-      FunctionName: !Sub ["fnc-${R}-ctrlportal-exceptions-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
+      # The role and the log group keep the name without "read".
+      FunctionName: !Sub ["fnc-${R}-ctrlportal-exceptions-read-org", {R: !Join ["", !Split ["-", !Ref "AWS::Region"]]}]
       Description: Serves GET /api/exceptions
       CodeUri: ../src/backend/
       Handler: services.exceptions.handler.lambda_handler
