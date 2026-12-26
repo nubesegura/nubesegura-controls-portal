@@ -281,6 +281,17 @@ def test_only_the_route_invokes_the_registration_function() -> None:
     assert {"Ref": "RegisterFunction"} not in permitted
 
 
+def test_the_permission_of_the_list_stays_when_the_stack_lets_it_go() -> None:
+    permission = load()["Resources"]["ExceptionsPermission"]
+
+    assert (permission["DeletionPolicy"], permission["UpdateReplacePolicy"]) == ("Retain", "Retain")
+    # CloudFormation may see no change in an update of the policies alone.
+    assert permission["Metadata"]
+    # The resource policy that replaces it goes in a later deployment.
+    policies = resources("AWS::Lambda::ResourcePolicy").values()
+    assert {"Fn::GetAtt": ["ExceptionsFunction", "Arn"]} not in [item["ResourceArn"] for item in policies]
+
+
 def test_the_audit_records_are_protected_whatever_the_parameters_say() -> None:
     template = load()["Resources"]
     bucket, policy = template["DataBucket"], template["DataBucketPolicy"]
