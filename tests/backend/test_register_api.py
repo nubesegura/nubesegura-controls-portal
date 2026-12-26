@@ -263,7 +263,7 @@ def test_a_catalog_that_cannot_be_read_gives_503(
 
 
 def test_real_mode_accepts_no_registration_yet(environ: dict[str, str], directory: Directory) -> None:
-    real = environ | {"DATA_MODE": "real"}
+    real = environ | {"DATA_MODE": "real", "DATA_BUCKET": "example-bucket", "CONNECTED_SOURCES": "both"}
 
     response = build_register(real, directory, now)(post())
 

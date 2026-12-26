@@ -41,6 +41,7 @@ Public values are in `parameters/org.json`:
 | `SiteDomainName` | Own name of the portal; the API uses `api.` in front of it |
 | `AddressStage` | `prepare`, `both` or `own`; see [Own address](runbook.md#own-address) |
 | `DataMode` | `sample` or `real`, for every source |
+| `ConnectedSources` | `none`, `hook`, `checkov` or `both`: the published documents read with real data; see [Real data](runbook.md#real-data-one-source-at-a-time) |
 | `LoginDomainPrefix` | Prefix of the Cognito login domain |
 | `BlockedCountries` | Countries that CloudFront blocks |
 | `DownloadThresholdBytes` | Daily download volume that raises an alarm |
@@ -49,7 +50,8 @@ Private values come from secrets of the GitHub environment `infra`; the [Runbook
 them.
 
 Environment variables of the functions, set by the template: `IDENTITY_STORE_ID`, `GROUP_IDS`, `DATA_MODE`,
-`DATA_BUCKET` (real data; always for publication) and `EXCEPTIONS_TABLE` (real data). `SAMPLES_DIR` (default `/opt`)
+`DATA_BUCKET` (real data; always for publication), `CONNECTED_SOURCES` (real data) and `EXCEPTIONS_TABLE` (real data,
+once the hooks table is connected). `SAMPLES_DIR` (default `/opt`)
 and `LOG_LEVEL` (default `INFO`) are optional. With a missing or wrong value the API functions answer 503.
 
 The site reads `config.json` (`login_domain`, `client_id`, `data_mode`), written by the `apply` workflow. See

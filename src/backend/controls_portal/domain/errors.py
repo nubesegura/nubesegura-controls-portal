@@ -9,6 +9,10 @@ class SourceUnavailableError(Exception):
     """A data source did not answer or its document cannot be used."""
 
 
+class SourceNotConnectedError(SourceUnavailableError):
+    """A source that the deployment does not connect yet. It is expected, not a failure."""
+
+
 class StoreUnavailableError(Exception):
     """The published documents could not be read or written."""
 
@@ -35,6 +39,10 @@ class CatalogUnavailableError(RegistrationUnavailableError):
     def __init__(self, source: str, reason: str) -> None:
         super().__init__(reason)
         self.source = source
+
+
+class EngineNotConnectedError(RegistrationUnavailableError):
+    """The source of the engine of the request is not connected. The message is the engine."""
 
 
 class AuditUnavailableError(RegistrationUnavailableError):

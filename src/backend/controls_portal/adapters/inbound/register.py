@@ -12,6 +12,7 @@ from controls_portal.application.use_cases.register import RegisterException
 from controls_portal.domain.access import Access
 from controls_portal.domain.errors import (
     CatalogUnavailableError,
+    EngineNotConnectedError,
     InvalidRegistrationError,
     RegistrationUnavailableError,
 )
@@ -64,6 +65,9 @@ def register_app(authorizer: Authorizer, register: RegisterException) -> App:
             except InvalidRegistrationError as error:
                 errors = [{"field": field, "problem": problem} for field, problem in error.problems]
                 return _error(400, "invalid_request", reference, errors=errors)
+            except EngineNotConnectedError as error:
+                _log.warning("source_not_connected", extra={"source": str(error), "reference": reference})
+                return _error(503, "unavailable", reference)
             except CatalogUnavailableError as error:
                 # The metric filter of the failure alarm reads this event.
                 _log.error("source_unavailable", extra={"source": error.source, "reason": str(error)})

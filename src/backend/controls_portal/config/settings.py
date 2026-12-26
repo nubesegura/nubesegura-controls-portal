@@ -10,6 +10,13 @@ from controls_portal.domain.access import LISTED_GROUPS
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 # A Lambda layer is mounted here.
 DEFAULT_SAMPLES_DIR = "/opt"
+# Which published documents each value of CONNECTED_SOURCES connects.
+CONNECTED_SOURCES: Mapping[str, frozenset[str]] = {
+    "none": frozenset(),
+    "hook": frozenset({"hook"}),
+    "checkov": frozenset({"checkov"}),
+    "both": frozenset({"hook", "checkov"}),
+}
 
 
 class ConfigurationError(Exception):
@@ -22,8 +29,11 @@ class Settings:
     group_ids: Mapping[str, str]
     data_mode: str
     samples_dir: Path
+    # The sources with their published documents. In the sample mode, all of them.
+    connected_sources: frozenset[str]
     # Only in the real mode, and only the ones the function asks for.
     data_bucket: str = ""
+    # Empty while the table of the hooks is not connected.
     exceptions_table: str = ""
 
 
@@ -61,10 +71,20 @@ def load_settings(environ: Mapping[str, str], real_variables: Sequence[str] = ()
     missing = [name for name in needed if not environ.get(name)]
     if missing:
         raise ConfigurationError(f"{missing[0]} is missing")
+    connected = CONNECTED_SOURCES["both"]
+    real: dict[str, str] = {}
+    if data_mode == "real":
+        # No default either: a deployment says what it connects.
+        value = environ.get("CONNECTED_SOURCES", "")
+        if value not in CONNECTED_SOURCES:
+            raise ConfigurationError(f"CONNECTED_SOURCES must be one of {', '.join(CONNECTED_SOURCES)}")
+        connected = CONNECTED_SOURCES[value]
+        real["exceptions_table"] = environ.get("EXCEPTIONS_TABLE", "")
     return Settings(
         identity_store_id,
         _group_ids(environ.get("GROUP_IDS", "")),
         data_mode,
         Path(environ.get("SAMPLES_DIR", DEFAULT_SAMPLES_DIR)),
-        **{name.lower(): environ[name] for name in needed},
+        connected,
+        **(real | {name.lower(): environ[name] for name in needed}),
     )

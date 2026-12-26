@@ -27,7 +27,8 @@ def client() -> Any:
 @pytest.fixture
 def real(environ: dict[str, str]) -> dict[str, str]:
     # The samples stay reachable, to show that the real mode never reads them.
-    return environ | {"DATA_MODE": "real", "DATA_BUCKET": "example-bucket", "EXCEPTIONS_TABLE": TABLE}
+    names = {"DATA_MODE": "real", "DATA_BUCKET": "example-bucket", "EXCEPTIONS_TABLE": TABLE}
+    return environ | names | {"CONNECTED_SOURCES": "both"}
 
 
 def item(record: dict[str, Any]) -> dict[str, Any]:
@@ -150,7 +151,7 @@ def test_the_table_client_has_one_short_attempt(monkeypatch: pytest.MonkeyPatch)
     assert (config.connect_timeout, config.read_timeout, config.retries["total_max_attempts"]) == (0.5, 1.0, 1)
 
 
-@pytest.mark.parametrize(("build", "missing"), [("catalog", "DATA_BUCKET"), ("exceptions", "EXCEPTIONS_TABLE")])
+@pytest.mark.parametrize(("build", "missing"), [("catalog", "DATA_BUCKET"), ("exceptions", "DATA_BUCKET")])
 def test_the_real_mode_without_its_variables_answers_503(real: dict[str, str], build: str, missing: str) -> None:
     app = {"catalog": build_catalog, "exceptions": build_exceptions}[build]
     del real[missing]

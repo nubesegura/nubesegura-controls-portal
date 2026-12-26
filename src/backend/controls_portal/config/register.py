@@ -30,7 +30,7 @@ def build_register(
         # Read only when an engine accepts registrations, which today is in the sample mode.
         readers = [SampleDocument(source, settings.samples_dir / f"catalog-{source}.json") for source in ENGINES]
         destinations = {engine: SimulatedDestination() for engine in accepting_engines(settings.data_mode)}
-        register = RegisterException(ReadCatalog(readers), destinations, NoAudit(), now)
+        register = RegisterException(ReadCatalog(readers), destinations, NoAudit(), now, settings.connected_sources)
         return register_app(authorizer, register)
 
     return build(environ, ROUTE, wire, directory, lookup_seconds=LOOKUP_SECONDS)
