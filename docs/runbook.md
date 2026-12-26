@@ -151,7 +151,7 @@ A source that is not connected is shown as unavailable, never as an empty list. 
 
 **Before the switch.** The owner authorizes it, and all of this is checked:
 
-- Deployment 2 of "Permission of the exceptions function" is applied and its checks passed.
+- The deployment of "Permission of the exceptions function" is applied and its checks passed.
 - The live tests of sign-in and access passed, with a user of `SecOps` and with a signed-in user of another listed group,
   who sees the catalog, no exceptions and no "New exception", and gets 403 on both exception routes.
 - The other requirements of the task that switches to real data are met.
