@@ -88,7 +88,7 @@ d.icon("pool", 1150, 340, "cognito", "sec", "Cognito user pool<br>SAML federatio
 d.icon("apigw", 1150, 700, "api_gateway", "net", "HTTP API, JWT authorizer<br>own name: api subdomain")
 d.icon("apicert", 1150, 900, "certificate_manager_3", "sec", "API certificate<br>(ACM)")
 d.icon("fnCat", 1480, 700, "lambda", "compute", "fnc-...-catalog-org")
-d.icon("fnExc", 1480, 900, "lambda", "compute", "fnc-...-exceptions-org")
+d.icon("fnExc", 1480, 900, "lambda", "compute", "fnc-...-exceptions-read-org")
 d.icon("data", 1880, 700, "s3", "storage", "Data bucket<br>catalog/, exceptions/")
 d.icon("table", 1880, 920, "dynamodb", "db", "Hook exceptions table")
 d.icon("fnPub", 1880, 1130, "lambda", "compute", "fnc-...-publish-org<br>and publisher role")

@@ -58,11 +58,11 @@ There is one environment, `org`.
 | App client | `AWS::Cognito::UserPoolClient` | `cgnc-useast2-ctrlportal-org` | Public, code with PKCE, scope `openid`, one provider, no password flow, short tokens | S1 |
 | Login domain | `AWS::Cognito::UserPoolDomain` | Prefix, set as a parameter | Hosted login | S1 |
 | API | `AWS::ApiGatewayV2::Api` | `apig-useast2-ctrlportal-org` | HTTP API | S1 |
-| Routes and integrations | `AWS::ApiGatewayV2::Route`, `Integration`, `AWS::Lambda::Permission` | `GET /api/catalog`, `GET /api/exceptions` | One function each, authorizer on both | S1 |
+| Routes and integrations | `AWS::ApiGatewayV2::Route`, `Integration`, `AWS::Lambda::Permission`, `ResourcePolicy` | `GET /api/catalog`, `GET /api/exceptions` | One function each, authorizer on both | S1 |
 | Authorizer | `AWS::ApiGatewayV2::Authorizer` | `apiga-useast2-ctrlportal-org` | JWT, issuer and audience of the user pool | S1 |
 | API stage | `AWS::ApiGatewayV2::Stage` | `$default` | 5 requests per second, burst 20; JSON access log | S1 |
 | Catalog function | `AWS::Serverless::Function` | `fnc-useast2-ctrlportal-catalog-org` | Python 3.14, arm64, 512 MB, 15 s | S1 |
-| Exceptions function | `AWS::Serverless::Function` | `fnc-useast2-ctrlportal-exceptions-org` | Python 3.14, arm64, 512 MB, 15 s | S1 |
+| Exceptions function | `AWS::Serverless::Function` | `fnc-useast2-ctrlportal-exceptions-read-org` | Python 3.14, arm64, 512 MB, 15 s. Its role and log group are named `...-exceptions-org` | S1 |
 | Catalog sample layer | `AWS::Serverless::LayerVersion` | `lyr-useast2-ctrlportal-samples-catalog-org` | Fake catalog documents, only with sample data | S1 |
 | Exceptions sample layer | `AWS::Serverless::LayerVersion` | `lyr-useast2-ctrlportal-samples-exceptions-org` | Fake exceptions documents, only with sample data | S1 |
 | Publication function | `AWS::Serverless::Function` | `fnc-useast2-ctrlportal-publish-org` | Python 3.14, arm64, 256 MB, 10 s | S4 |
