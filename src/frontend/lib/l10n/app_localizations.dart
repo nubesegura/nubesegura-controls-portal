@@ -1015,8 +1015,20 @@ abstract class AppLocalizations {
   /// No description provided for @errorRegion.
   ///
   /// In en, this message translates to:
-  /// **'Choose a Region'**
+  /// **'Choose at least one Region'**
   String get errorRegion;
+
+  /// No description provided for @errorAccountRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Add at least one account'**
+  String get errorAccountRequired;
+
+  /// No description provided for @errorAccountRepeated.
+  ///
+  /// In en, this message translates to:
+  /// **'This account is already in the list'**
+  String get errorAccountRepeated;
 
   /// No description provided for @errorStackName.
   ///
@@ -1341,6 +1353,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{field}: {cause}'**
   String fieldCause(String field, String cause);
+
+  /// No description provided for @accounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Accounts'**
+  String get accounts;
+
+  /// No description provided for @addAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Add'**
+  String get addAccount;
+
+  /// No description provided for @removeAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove account {id}'**
+  String removeAccount(String id);
+
+  /// No description provided for @combinationTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'{accounts, plural, =1{1 account} other{{accounts} accounts}} x {regions, plural, =1{1 Region} other{{regions} Regions}} = {total, plural, =1{1 exception} other{{total} exceptions}} (max {max})'**
+  String combinationTotal(int accounts, int regions, int total, int max);
+
+  /// No description provided for @exceptionsToRegister.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} exceptions will be registered'**
+  String exceptionsToRegister(int count);
+
+  /// No description provided for @exceptionsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} exceptions'**
+  String exceptionsCount(int count);
+
+  /// No description provided for @registerMany.
+  ///
+  /// In en, this message translates to:
+  /// **'Register {count} exceptions'**
+  String registerMany(int count);
+
+  /// No description provided for @registerManyAndPrepare.
+  ///
+  /// In en, this message translates to:
+  /// **'Register {count} and prepare entry'**
+  String registerManyAndPrepare(int count);
+
+  /// No description provided for @registeringOf.
+  ///
+  /// In en, this message translates to:
+  /// **'Registering {position} of {total}…'**
+  String registeringOf(int position, int total);
+
+  /// No description provided for @simulatingOf.
+  ///
+  /// In en, this message translates to:
+  /// **'Simulating {position} of {total}…'**
+  String simulatingOf(int position, int total);
+
+  /// No description provided for @willNotBeSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Already has an active exception until {date}. It will not be sent'**
+  String willNotBeSent(String date);
+
+  /// No description provided for @combination.
+  ///
+  /// In en, this message translates to:
+  /// **'{account}  {region}'**
+  String combination(String account, String region);
+
+  /// No description provided for @combinationState.
+  ///
+  /// In en, this message translates to:
+  /// **'{account}  {region}  {state}'**
+  String combinationState(String account, String region, String state);
+
+  /// No description provided for @stateNotSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sent'**
+  String get stateNotSent;
+
+  /// No description provided for @tryAgainCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again ({count})'**
+  String tryAgainCount(int count);
+
+  /// No description provided for @registeredOf.
+  ///
+  /// In en, this message translates to:
+  /// **'{done} of {total} registered'**
+  String registeredOf(int done, int total);
+
+  /// No description provided for @simulatedOf.
+  ///
+  /// In en, this message translates to:
+  /// **'{done} of {total} simulated. Nothing was registered.'**
+  String simulatedOf(int done, int total);
 }
 
 class _AppLocalizationsDelegate

@@ -181,10 +181,7 @@ void main() {
       await submit(tester, h, engines: <String>['Hook']);
       await press(tester, find.text('Register another'));
       await chooseControl(tester, 'SC-AWS-TAG-001');
-      await fillHook(tester, region: false);
-      await press(tester, find.byType(DropdownButtonFormField<String>));
-      await tester.tap(find.text('us-east-2').last);
-      await tester.pumpAndSettle();
+      await fillHook(tester);
       await fillEnd(tester);
       await review(tester);
       await press(tester, find.byType(FilledButton).last);

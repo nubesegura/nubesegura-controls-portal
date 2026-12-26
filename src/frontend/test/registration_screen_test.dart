@@ -215,8 +215,8 @@ void main() {
     await review(tester);
 
     for (final String error in <String>[
-      'Enter the 12 digits of the account',
-      'Choose a Region',
+      'Add at least one account',
+      'Choose at least one Region',
       'Wildcards are not allowed here',
       'Use only letters and numbers',
       'Enter a date as YYYY-MM-DD',
@@ -232,7 +232,7 @@ void main() {
 
     // From now on they follow the typing.
     await type(tester, 'Account ID', '111111111111');
-    expect(find.text('Enter the 12 digits of the account'), findsNothing);
+    expect(find.text('Add at least one account'), findsNothing);
     await type(tester, 'Expiry date', '2027-06-24');
     expect(
       find.text('Choose a date from 25 Dec 2026 to 23 Jun 2027'),
@@ -390,10 +390,7 @@ void main() {
 
     await tester.tap(find.text('Back to edit'));
     await tester.pumpAndSettle();
-    expect(
-      tester.widget<TextField>(field('Account ID')).controller!.text,
-      '111111111111',
-    );
+    expect(find.byTooltip('Remove account 111111111111'), findsOneWidget);
     expect(
       tester.widget<TextField>(field('Reason')).controller!.text,
       'Accepted while it is moved',

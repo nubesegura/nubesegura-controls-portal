@@ -73,6 +73,13 @@ class Session extends ChangeNotifier {
   String _retryPath = controlsPath;
   String _userName = '';
 
+  /// Set while something is being sent: the screen to open after a login when
+  /// the session ends now, instead of the present one.
+  String? returnWhileSending;
+
+  String get _placeToReturn =>
+      returnWhileSending ?? safeReturnPath(browser.location.fragment);
+
   SessionPhase get phase => _phase;
 
   String get userName => _userName;
@@ -186,7 +193,7 @@ class Session extends ChangeNotifier {
     if (token != null) return token;
     // The login service refused. Only the first caller reacts.
     if (_phase == SessionPhase.signedIn) {
-      final String path = safeReturnPath(browser.location.fragment);
+      final String path = _placeToReturn;
       _end();
       if (unattended) {
         _retryPath = path;
@@ -202,7 +209,7 @@ class Session extends ChangeNotifier {
   void reject() {
     if (_phase != SessionPhase.signedIn) return;
     final String? refreshToken = _refreshToken;
-    _retryPath = safeReturnPath(browser.location.fragment);
+    _retryPath = _placeToReturn;
     _end();
     _failLogin();
     unawaited(_revoke(refreshToken));
@@ -232,7 +239,7 @@ class Session extends ChangeNotifier {
       return;
     }
     final String? refreshToken = _refreshToken;
-    _retryPath = safeReturnPath(browser.location.fragment);
+    _retryPath = _placeToReturn;
     _end();
     _enter(SessionPhase.ended);
     unawaited(_revoke(refreshToken));

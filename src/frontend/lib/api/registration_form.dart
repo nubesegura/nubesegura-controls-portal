@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../session/return_address.dart';
 import '../session/session.dart';
 import 'api_client.dart';
 import 'load_controller.dart';
@@ -37,7 +38,13 @@ class RegistrationForm extends ChangeNotifier {
   /// may use it.
   LoadController<ExceptionList>? list;
 
+  /// Under [Field.accountId], the text left in the account field.
   final Map<Field, String> _values = <Field, String>{};
+  final List<String> _accounts = <String>[];
+  final Set<String> _regions = <String>{};
+
+  /// The user asked to add the text of the account field as it is.
+  bool _addAsked = false;
   final Set<Engine> _chosen = <Engine>{};
   String? _controlId;
   QuickDuration? _quick;
@@ -50,17 +57,19 @@ class RegistrationForm extends ChangeNotifier {
   /// The next reading of the list was not asked for by the user.
   bool _unattended = false;
 
-  /// The engines that once had an unclear answer, for the whole attempt: what
+  /// The parts that once had an unclear answer, for the whole attempt: what
   /// was sent may have been stored.
-  final Set<Engine> _unclear = <Engine>{};
+  final Set<Part> _unclear = <Part>{};
 
   /// What the server found wrong, with the value it was found in.
   final Map<Field, (Problem, String)> _refused = <Field, (Problem, String)>{};
-  Map<Engine, RegistrationOutcome> _outcomes =
-      const <Engine, RegistrationOutcome>{};
+  Map<Part, RegistrationOutcome?> _outcomes =
+      const <Part, RegistrationOutcome?>{};
 
-  /// The engine being sent again.
-  Engine? _retrying;
+  /// Not sent because the page knew of an active exception with their key.
+  Set<Part> _skipped = const <Part>{};
+  bool _retrying = false;
+  ({Engine engine, int position, int total})? _progress;
 
   /// Changes when the form is emptied, so a late answer is dropped.
   int _visit = 0;
@@ -70,27 +79,29 @@ class RegistrationForm extends ChangeNotifier {
 
   /// The rules are being read before the review.
   bool get checking => _checking;
-  Engine? get retrying => _retrying;
+  bool get retrying => _retrying;
+
+  /// What is being sent now, and which one of those of its engine.
+  ({Engine engine, int position, int total})? get progress => _progress;
 
   /// Nothing was registered, prepared nor simulated.
-  bool get nothingAccepted => !_outcomes.values.any(
-    (RegistrationOutcome answer) => answer is RegistrationAccepted,
-  );
+  bool get nothingAccepted =>
+      _outcomes.values.whereType<RegistrationAccepted>().isEmpty;
 
   /// Back to the values only when nothing may have been stored, so no other
   /// exception can be sent beside it. Preparing a Checkov entry stores nothing.
   bool get canFix =>
       _step == FormStep.done &&
       !_sending &&
-      !_unclear.contains(Engine.hook) &&
+      !_unclear.any((Part part) => part.engine == Engine.hook) &&
       nothingAccepted;
 
-  /// What is shown of the [engine] part must still say that it is not known
+  /// What is shown of the [part] must still say that it is not known
   /// whether an earlier answer was lost after the hook was stored.
-  bool doubtful(Engine engine) =>
-      engine == Engine.hook &&
-      _unclear.contains(engine) &&
-      switch (_outcomes[engine]) {
+  bool doubtful(Part part) =>
+      part.engine == Engine.hook &&
+      _unclear.contains(part) &&
+      switch (_outcomes[part]) {
         RegistrationRefused() => true,
         RegistrationAccepted(:final RegistrationResult result) =>
           result == RegistrationResult.simulated && !_siteAndServerSample,
@@ -103,7 +114,30 @@ class RegistrationForm extends ChangeNotifier {
   /// The errors are shown from the first try to review.
   bool get attempted => _attempted;
   QuickDuration? get quick => _quick;
-  Map<Engine, RegistrationOutcome> get outcomes => _outcomes;
+
+  /// The answer of each part of the submission, in the order of sending; null
+  /// for one that was not sent.
+  Map<Part, RegistrationOutcome?> get outcomes => _outcomes;
+  bool skipped(Part part) => _skipped.contains(part);
+
+  /// What was not registered and a new try can solve. Nothing without access.
+  List<Part> get retryable => _outcomes.values.any(_forbidden)
+      ? const <Part>[]
+      : <Part>[
+          for (final MapEntry<Part, RegistrationOutcome?> e
+              in _outcomes.entries)
+            if (switch (e.value) {
+              null || RegistrationUnconfirmed() => true,
+              RegistrationRefused(:final RefusalKind kind) =>
+                kind == RefusalKind.unavailable ||
+                    kind == RefusalKind.tooManyRequests,
+              RegistrationAccepted() => false,
+            })
+              e.key,
+        ];
+
+  static bool _forbidden(RegistrationOutcome? answer) =>
+      answer is RegistrationRefused && answer.kind == RefusalKind.forbidden;
 
   /// Empties the form and reads the list again.
   void open() {
@@ -126,26 +160,31 @@ class RegistrationForm extends ChangeNotifier {
     _forget();
     _denied = false;
     _step = FormStep.editing;
-    _outcomes = const <Engine, RegistrationOutcome>{};
+    _outcomes = const <Part, RegistrationOutcome?>{};
+    _skipped = const <Part>{};
     _unclear.clear();
     onUnsent(false);
   }
 
   @override
   void notifyListeners() {
-    onUnsent(dirty);
+    onUnsent(dirty || _sending);
     super.notifyListeners();
   }
 
   void _forget() {
     _values.clear();
+    _accounts.clear();
+    _regions.clear();
+    _addAsked = false;
     _chosen.clear();
     _controlId = null;
     _quick = null;
     _attempted = false;
     _sending = false;
     _checking = false;
-    _retrying = null;
+    _retrying = false;
+    _progress = null;
     _refused.clear();
   }
 
@@ -207,9 +246,99 @@ class RegistrationForm extends ChangeNotifier {
 
   String value(Field field) => _values[field] ?? '';
 
+  /// The accounts in the list.
+  List<String> get accounts => List<String>.unmodifiable(_accounts);
+
+  /// The chosen Regions, in the order of the control.
+  List<String> get regions => <String>[
+    for (final String region in control?.regions ?? const <String>[])
+      if (_regions.contains(region)) region,
+  ];
+
+  /// The accounts a submission would have now: the list, and a valid one still
+  /// in the field.
+  List<String> get countedAccounts {
+    final String typed = value(Field.accountId);
+    return <String>[
+      ..._accounts,
+      if (_accountProblem(typed) == null && !_accounts.contains(typed)) typed,
+    ];
+  }
+
+  static Problem? _accountProblem(String account) => scopeProblems(
+    Engine.hook,
+    <Field, String>{Field.accountId: account},
+    regions: const <String>[],
+    wholeStack: false,
+  )[Field.accountId];
+
+  /// The account the user asked to add is already in the list.
+  bool get repeatedAccount =>
+      _addAsked && _accounts.contains(value(Field.accountId));
+
+  /// The user asked to add what is in the field, so its error is due.
+  bool get addAsked => _addAsked;
+
+  /// Moves the account of the field to the list; false when there is none or
+  /// it stays there, with its cause.
+  bool addAccount() {
+    final String typed = value(Field.accountId);
+    if (typed.isEmpty) return false;
+    final bool fits =
+        _accountProblem(typed) == null && !_accounts.contains(typed);
+    _addAsked = !fits;
+    if (fits) {
+      _accounts.add(typed);
+      _values.remove(Field.accountId);
+    }
+    notifyListeners();
+    return fits;
+  }
+
+  void removeAccount(String account) {
+    _accounts.remove(account);
+    _addAsked = false;
+    notifyListeners();
+  }
+
+  void chooseRegion(String region, {required bool chosen}) {
+    chosen ? _regions.add(region) : _regions.remove(region);
+    notifyListeners();
+  }
+
+  bool get tooManyCombinations =>
+      engines.contains(Engine.hook) &&
+      countedAccounts.length * regions.length > maxCombinations;
+
+  /// What a submission would send, in order: the Checkov entry is the last.
+  List<Part> get parts => <Part>[
+    for (final Engine engine in engines)
+      if (engine == Engine.hook)
+        for (final String account in countedAccounts)
+          for (final String region in regions)
+            (engine: engine, account: account, region: region)
+      else
+        (engine: engine, account: '', region: ''),
+  ];
+
+  /// The values of the request of one [part].
+  Map<Field, String> valuesOf(Part part) => <Field, String>{
+    ..._values,
+    if (part.engine == Engine.hook) ...<Field, String>{
+      Field.accountId: part.account,
+      Field.region: part.region,
+    },
+  };
+
+  Map<String, String> _body(Part part) =>
+      requestBody(part.engine, _controlId!, valuesOf(part));
+
   bool get dirty =>
       _step != FormStep.done &&
-      (_controlId != null || _values.values.any((String v) => v.isNotEmpty));
+      (_controlId != null ||
+          _accounts.isNotEmpty ||
+          _regions.isNotEmpty ||
+          _values.values.any((String v) => v.isNotEmpty));
 
   EngineOffer offer(Engine engine) {
     final bool down =
@@ -247,11 +376,12 @@ class RegistrationForm extends ChangeNotifier {
     for (final Engine engine in Engine.values) {
       if (selected == null || !selected.engines.contains(engine.name)) {
         _chosen.remove(engine);
-        _clearScope(engine);
+        // While another control is being searched, the values wait for it.
+        if (selected != null) _clearScope(engine);
       }
     }
-    if (!(selected?.regions.contains(value(Field.region)) ?? false)) {
-      _values.remove(Field.region);
+    if (selected != null) {
+      _regions.removeWhere((String r) => !selected.regions.contains(r));
     }
     if (wholeStack) _values.remove(Field.logicalId);
     notifyListeners();
@@ -267,12 +397,18 @@ class RegistrationForm extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _clearScope(Engine engine) =>
-      Field.scope[engine]!.forEach(_values.remove);
+  void _clearScope(Engine engine) {
+    Field.scope[engine]!.forEach(_values.remove);
+    if (engine != Engine.hook) return;
+    _accounts.clear();
+    _regions.clear();
+    _addAsked = false;
+  }
 
   void set(Field field, String text) {
     if (value(field) == text) return;
     _values[field] = text;
+    if (field == Field.accountId) _addAsked = false;
     // A date changed by hand leaves no duration selected.
     if (field == Field.expiresOn) _quick = null;
     notifyListeners();
@@ -292,13 +428,20 @@ class RegistrationForm extends ChangeNotifier {
     final Control? selected = control;
     if (known == null) return const <Field, Problem>{};
     final List<Engine> used = engines;
+    final String typed = value(Field.accountId);
+    // The rules of one request, with any one of the chosen values.
+    final Map<Field, String> one = <Field, String>{
+      ..._values,
+      Field.accountId: typed.isEmpty ? _accounts.firstOrNull ?? '' : typed,
+      Field.region: regions.firstOrNull ?? '',
+    };
     return <Field, Problem>{
       if (selected == null) Field.controlId: Problem.required,
       if (selected != null && used.isEmpty) Field.engine: Problem.required,
       for (final Engine engine in used)
         ...scopeProblems(
           engine,
-          _values,
+          one,
           regions: selected!.regions,
           wholeStack: wholeStack,
         ),
@@ -311,6 +454,11 @@ class RegistrationForm extends ChangeNotifier {
   String _held(Field field) => switch (field) {
     Field.controlId => _controlId ?? '',
     Field.engine => engines.map((Engine e) => e.name).join(' '),
+    Field.accountId => <String>[
+      ..._accounts,
+      value(field),
+    ].where((String a) => a.isNotEmpty).join(' '),
+    Field.region => regions.join(' '),
     _ => value(field),
   };
 
@@ -329,20 +477,21 @@ class RegistrationForm extends ChangeNotifier {
     ...problems,
   };
 
-  /// The date of the active exception that has the key of the [engine] part.
-  /// The page checks Checkov, and in sample mode the hooks too; with real data
-  /// the server checks those.
-  String? duplicateOf(Engine engine) {
-    if ((engine == Engine.hook && !(_data?.sample ?? false)) ||
-        !engines.contains(engine) ||
-        Field.scope[engine]!.any(problems.containsKey)) {
+  /// The date of the active exception that has the key of the [part]. The page
+  /// checks Checkov, and in sample mode the hooks too; with real data the
+  /// server checks those.
+  String? duplicateOf(Part part) {
+    if ((part.engine == Engine.hook && !(_data?.sample ?? false)) ||
+        Field.scope[part.engine]!.any(problems.containsKey)) {
       return null;
     }
-    return matchExceptions(
-      requestBody(engine, _controlId!, _values),
-      _data!.entries,
-      rules!.firstDate,
-    ).$2;
+    return matchExceptions(_body(part), _data!.entries, rules!.firstDate).$2;
+  }
+
+  /// Every part has an active exception already, so there is nothing to send.
+  bool get onlyDuplicates {
+    final List<Part> all = parts;
+    return all.isNotEmpty && all.every((Part p) => duplicateOf(p) != null);
   }
 
   /// False when the list could not read the source of Checkov exceptions.
@@ -355,7 +504,9 @@ class RegistrationForm extends ChangeNotifier {
 
   bool get _valid =>
       shownProblems.isEmpty &&
-      engines.every((Engine e) => duplicateOf(e) == null);
+      !repeatedAccount &&
+      !tooManyCombinations &&
+      !onlyDuplicates;
 
   /// The UTC day changed: the rules are read again, unless the values are on
   /// their way or already sent.
@@ -398,6 +549,7 @@ class RegistrationForm extends ChangeNotifier {
     if (rules == null || _checking) return false;
     final int visit = _visit;
     _checking = true;
+    if (engines.contains(Engine.hook)) addAccount();
     notifyListeners();
     await _reread();
     if (visit != _visit) return false;
@@ -417,11 +569,11 @@ class RegistrationForm extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Sends one request per engine, once: a second confirmation does nothing.
+  /// Sends the submission once: a second confirmation does nothing.
   Future<void> confirm() async {
     if (_step != FormStep.review || _sending) return;
     final int visit = _visit;
-    final (bool, bool, String) shown = _shownInReview;
+    final (bool, bool, String, String) shown = _shownInReview;
     _sending = true;
     notifyListeners();
     await _reread();
@@ -432,57 +584,102 @@ class RegistrationForm extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    await _send(engines);
+    final Map<Part, String?> known = <Part, String?>{
+      for (final Part part in parts) part: duplicateOf(part),
+    };
+    _skipped = <Part>{
+      for (final Part part in known.keys)
+        if (known[part] != null) part,
+    };
+    _outcomes = <Part, RegistrationOutcome?>{
+      for (final Part part in known.keys)
+        part: known[part] == null
+            ? null
+            : RegistrationRefused(
+                RefusalKind.duplicate,
+                expiresOn: known[part],
+              ),
+    };
+    await _send(<Part>[
+      for (final Part part in known.keys)
+        if (known[part] == null) part,
+    ]);
   }
 
-  (bool, bool, String) get _shownInReview =>
-      (sample, modeConflict, _held(Field.engine));
+  (bool, bool, String, String) get _shownInReview => (
+    sample,
+    modeConflict,
+    _held(Field.engine),
+    parts.where((Part part) => duplicateOf(part) == null).join(),
+  );
 
-  /// Sends again the part that failed, with the values it had.
-  Future<void> retry(Engine engine) async {
-    if (_step != FormStep.done || _sending) return;
-    _retrying = engine;
-    await _send(<Engine>[engine]);
+  /// Sends again what was not registered and can be, with the values it had.
+  Future<void> retry() async {
+    if (_step != FormStep.done || _sending || retryable.isEmpty) return;
+    _retrying = true;
+    await _send(retryable);
   }
 
-  Future<void> _send(List<Engine> used) async {
+  /// One request at a time. After an answer that is not "accepted", "duplicate"
+  /// or "not valid" no more combinations leave; only the loss of access also
+  /// stops the Checkov entry.
+  Future<void> _send(List<Part> used) async {
     _sending = true;
-    notifyListeners();
     final int visit = _visit;
-    final List<RegistrationOutcome> answers;
+    final Session session = api.session..returnWhileSending = exceptionsPath;
+    final Map<Part, RegistrationOutcome?> answers =
+        <Part, RegistrationOutcome?>{..._outcomes};
+    final Map<Engine, int> totals = <Engine, int>{
+      for (final Engine engine in Engine.values)
+        engine: used.where((Part p) => p.engine == engine).length,
+    };
+    final Map<Engine, int> position = <Engine, int>{};
+    bool stopped = false;
+    bool denied = false;
     try {
-      answers = await Future.wait(<Future<RegistrationOutcome>>[
-        for (final Engine engine in used)
-          api.register(requestBody(engine, _controlId!, _values)),
-      ]);
+      for (final Part part in used) {
+        // What is not sent keeps the answer it had.
+        if (denied || (stopped && part.engine == Engine.hook)) continue;
+        final int number = position[part.engine] =
+            (position[part.engine] ?? 0) + 1;
+        _progress = (
+          engine: part.engine,
+          position: number,
+          total: totals[part.engine]!,
+        );
+        notifyListeners();
+        final RegistrationOutcome answer = await api.register(_body(part));
+        if (visit != _visit) return;
+        answers[part] = answer;
+        if (answer is RegistrationUnconfirmed) _unclear.add(part);
+        denied = _forbidden(answer);
+        stopped = !_goesOn(answer);
+      }
     } on SessionEnded {
       // The data goes with the session.
       return;
+    } finally {
+      session.returnWhileSending = null;
     }
-    if (visit != _visit) return;
     _sending = false;
-    _retrying = null;
+    _retrying = false;
+    _progress = null;
     _step = FormStep.done;
-    _outcomes = <Engine, RegistrationOutcome>{
-      ..._outcomes,
-      ...Map<Engine, RegistrationOutcome>.fromIterables(used, answers),
-    };
-    for (final (int i, RegistrationOutcome answer) in answers.indexed) {
-      if (answer is RegistrationUnconfirmed) _unclear.add(used[i]);
-    }
+    _outcomes = answers;
     // A part that succeeded, or may have, stays on screen, with its values.
-    if (nothingAccepted &&
-        _unclear.isEmpty &&
-        answers.any(
-          (RegistrationOutcome answer) =>
-              answer is RegistrationRefused &&
-              answer.kind == RefusalKind.forbidden,
-        )) {
+    if (nothingAccepted && _unclear.isEmpty && answers.values.any(_forbidden)) {
       _denied = true;
       _forget();
     }
     notifyListeners();
   }
+
+  static bool _goesOn(RegistrationOutcome answer) => switch (answer) {
+    RegistrationAccepted() => true,
+    RegistrationRefused(:final RefusalKind kind) =>
+      kind == RefusalKind.duplicate || kind == RefusalKind.invalid,
+    RegistrationUnconfirmed() => false,
+  };
 
   /// Back to the values after the server found them wrong, with its causes and
   /// the rules of now.
@@ -498,17 +695,14 @@ class RegistrationForm extends ChangeNotifier {
       });
     _step = FormStep.editing;
     _attempted = true;
-    _outcomes = const <Engine, RegistrationOutcome>{};
+    _outcomes = const <Part, RegistrationOutcome?>{};
+    _skipped = const <Part>{};
     notifyListeners();
     unawaited(_reread());
   }
 
-  /// Whether an expired entry of the list has the key of the [engine] part.
-  bool replacesExpired(Engine engine) =>
-      matchExceptions(
-        requestBody(engine, _controlId!, _values),
-        _data!.entries,
-        rules!.firstDate,
-      ).$1 ==
+  /// Whether an expired entry of the list has the key of the [part].
+  bool replacesExpired(Part part) =>
+      matchExceptions(_body(part), _data!.entries, rules!.firstDate).$1 ==
       Match.replacesExpired;
 }

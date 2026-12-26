@@ -554,7 +554,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get errorAccount => 'Enter the 12 digits of the account';
 
   @override
-  String get errorRegion => 'Choose a Region';
+  String get errorRegion => 'Choose at least one Region';
+
+  @override
+  String get errorAccountRequired => 'Add at least one account';
+
+  @override
+  String get errorAccountRepeated => 'This account is already in the list';
 
   @override
   String get errorStackName => 'Enter the stack name';
@@ -751,5 +757,102 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String fieldCause(String field, String cause) {
     return '$field: $cause';
+  }
+
+  @override
+  String get accounts => 'Accounts';
+
+  @override
+  String get addAccount => 'Add';
+
+  @override
+  String removeAccount(String id) {
+    return 'Remove account $id';
+  }
+
+  @override
+  String combinationTotal(int accounts, int regions, int total, int max) {
+    String _temp0 = intl.Intl.pluralLogic(
+      accounts,
+      locale: localeName,
+      other: '$accounts accounts',
+      one: '1 account',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      regions,
+      locale: localeName,
+      other: '$regions Regions',
+      one: '1 Region',
+    );
+    String _temp2 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '$total exceptions',
+      one: '1 exception',
+    );
+    return '$_temp0 x $_temp1 = $_temp2 (max $max)';
+  }
+
+  @override
+  String exceptionsToRegister(int count) {
+    return '$count exceptions will be registered';
+  }
+
+  @override
+  String exceptionsCount(int count) {
+    return '$count exceptions';
+  }
+
+  @override
+  String registerMany(int count) {
+    return 'Register $count exceptions';
+  }
+
+  @override
+  String registerManyAndPrepare(int count) {
+    return 'Register $count and prepare entry';
+  }
+
+  @override
+  String registeringOf(int position, int total) {
+    return 'Registering $position of $total…';
+  }
+
+  @override
+  String simulatingOf(int position, int total) {
+    return 'Simulating $position of $total…';
+  }
+
+  @override
+  String willNotBeSent(String date) {
+    return 'Already has an active exception until $date. It will not be sent';
+  }
+
+  @override
+  String combination(String account, String region) {
+    return '$account  $region';
+  }
+
+  @override
+  String combinationState(String account, String region, String state) {
+    return '$account  $region  $state';
+  }
+
+  @override
+  String get stateNotSent => 'Not sent';
+
+  @override
+  String tryAgainCount(int count) {
+    return 'Try again ($count)';
+  }
+
+  @override
+  String registeredOf(int done, int total) {
+    return '$done of $total registered';
+  }
+
+  @override
+  String simulatedOf(int done, int total) {
+    return '$done of $total simulated. Nothing was registered.';
   }
 }

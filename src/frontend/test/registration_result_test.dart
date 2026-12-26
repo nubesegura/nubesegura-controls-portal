@@ -328,10 +328,7 @@ void main() {
     expect(find.text('Try again'), findsNothing);
 
     await press(tester, find.text('Back to edit'));
-    expect(
-      tester.widget<TextField>(field('Account ID')).controller!.text,
-      '111111111111',
-    );
+    expect(find.byTooltip('Remove account 111111111111'), findsOneWidget);
   });
 
   testWidgets('a 400 beside a success does not go back', (

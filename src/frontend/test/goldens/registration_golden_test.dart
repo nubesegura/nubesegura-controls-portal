@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../support/fakes.dart';
 import '../support/form.dart';
+import '../support/several.dart';
 
 Future<void> _bothEngines(WidgetTester tester) async {
   await chooseControl(tester, 'SC-AWS-SQS-001');
@@ -28,6 +29,12 @@ Future<void> _rest(WidgetTester tester, {bool top = true}) async {
     scrollable.position.jumpTo(0);
   }
   await tester.pumpAndSettle();
+}
+
+/// Shows the [target] in the middle of the window.
+Future<void> _show(WidgetTester tester, Finder target) async {
+  await Scrollable.ensureVisible(tester.element(target), alignment: 0.5);
+  await _rest(tester, top: false);
 }
 
 /// Each screen, by the steps that lead to it.
@@ -58,6 +65,31 @@ final Map<String, Future<void> Function(WidgetTester)> _screens =
         await fillCheckov(tester, branch: '*', resource: '');
         await fillEnd(tester);
         await review(tester);
+        await _rest(tester);
+      },
+      'registration_accounts': (WidgetTester tester) async {
+        await severalFilled(tester);
+        await _show(tester, find.textContaining('(max 10)'));
+      },
+      'registration_over_maximum': (WidgetTester tester) async {
+        await chooseControl(tester, 'SC-AWS-LAMBDA-002');
+        for (int i = 1; i <= 6; i++) {
+          await addAccount(tester, account(i));
+        }
+        await pressRegion(tester, 'us-east-1');
+        await pressRegion(tester, 'us-east-2');
+        await review(tester);
+        await _show(tester, find.textContaining('(max 10)'));
+      },
+      'registration_review_several': (WidgetTester tester) async {
+        await severalFilled(tester);
+        await review(tester);
+        await _rest(tester);
+      },
+      'registration_simulation_several': (WidgetTester tester) async {
+        await severalFilled(tester);
+        await review(tester);
+        await press(tester, find.text('Run simulation'));
         await _rest(tester);
       },
       'registration_simulation': (WidgetTester tester) async {
@@ -114,6 +146,30 @@ void main() {
         });
       }
 
+      testWidgets('registration_result_mixed_$suffix', (
+        WidgetTester tester,
+      ) async {
+        int calls = 0;
+        final Harness h = secOps(sampleData: false);
+        h.backend.register = (Map<String, Object?> request) async =>
+            switch (++calls) {
+              2 => answer(409, <String, Object?>{
+                'code': 'duplicate',
+                'expires_on': '2027-01-25',
+              }),
+              3 => answer(500, <String, Object?>{'code': 'error'}),
+              _ => succeeded(request),
+            };
+        await severalToReview(tester, h, size: device.value, mode: mode);
+        await press(tester, find.text('Register 4 exceptions'));
+        await _rest(tester);
+
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('images/registration_result_mixed_$suffix.png'),
+        );
+      });
+
       testWidgets('exceptions_new_$suffix', (WidgetTester tester) async {
         final Harness h = secOps()..backend.controls = sampleControls();
         h.backend.exceptions = sampleExceptions(h.now);
@@ -145,6 +201,21 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('images/registration_form_phone_large_text.png'),
+    );
+  });
+
+  testWidgets('several accounts on a phone with text at 200 %', (
+    WidgetTester tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await open(tester, secOps(), size: phone, mode: ThemeMode.light);
+    await severalFilled(tester);
+    await _show(tester, find.byTooltip('Remove account ${account(1)}'));
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('images/registration_accounts_phone_large_text.png'),
     );
   });
 }

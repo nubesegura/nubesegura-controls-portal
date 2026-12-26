@@ -5,11 +5,15 @@ import '../api/registration.dart';
 import '../api/registration_form.dart';
 import '../app/app_theme.dart';
 import '../l10n/app_localizations.dart';
+import 'account_tags.dart';
 import 'control_picker.dart';
 import 'field_problems.dart';
 import 'labels.dart';
 import 'registration_page.dart';
 import 'sample_strip.dart';
+
+/// Width of a Region beside the others.
+const double _regionWidth = 200;
 
 /// The form of a new exception.
 class RegistrationFields extends StatefulWidget {
@@ -48,6 +52,9 @@ class _RegistrationFieldsState extends State<RegistrationFields> {
 
   RegistrationForm get _form => widget.form;
 
+  /// An account left the list, so the new total is due even when it is zero.
+  bool _removed = false;
+
   @override
   void dispose() {
     for (final FocusNode node in _focus.values) {
@@ -63,6 +70,12 @@ class _RegistrationFieldsState extends State<RegistrationFields> {
     if (_form.attempted) _focusFirstError();
   }
 
+  /// Enter and "Add": the field stays ready for the next account.
+  void _addAccount() {
+    _form.addAccount();
+    _focus[Field.accountId]!.requestFocus();
+  }
+
   Future<void> _review() async {
     if (await _form.review() || !mounted) return;
     _focusFirstError();
@@ -70,14 +83,16 @@ class _RegistrationFieldsState extends State<RegistrationFields> {
 
   void _focusFirstError() {
     final Map<Field, Problem> problems = _form.shownProblems;
+    final Set<Engine> duplicated = _duplicates().keys.toSet();
     final Field? first = _order
         .where(
           (Field field) =>
               problems.containsKey(field) ||
               (field == Field.accountId &&
-                  _form.duplicateOf(Engine.hook) != null) ||
-              (field == Field.repo &&
-                  _form.duplicateOf(Engine.checkov) != null),
+                  (_form.repeatedAccount ||
+                      duplicated.contains(Engine.hook))) ||
+              (field == Field.region && _form.tooManyCombinations) ||
+              (field == Field.repo && duplicated.contains(Engine.checkov)),
         )
         .firstOrNull;
     if (first == null) return;
@@ -92,7 +107,31 @@ class _RegistrationFieldsState extends State<RegistrationFields> {
     });
   }
 
+  /// The active exceptions of each engine, only when they leave nothing to
+  /// send.
+  Map<Engine, List<(Part, String)>> _duplicates() {
+    final Map<Engine, List<(Part, String)>> found =
+        <Engine, List<(Part, String)>>{};
+    if (!_form.onlyDuplicates) return found;
+    for (final Part part in _form.parts) {
+      found.putIfAbsent(part.engine, () => <(Part, String)>[]).add((
+        part,
+        _form.duplicateOf(part)!,
+      ));
+    }
+    return found;
+  }
+
   String? _error(AppLocalizations l10n, Field field) {
+    if (field == Field.accountId) {
+      if (_form.repeatedAccount) return l10n.errorAccountRepeated;
+      if (_form.addAsked) {
+        final Problem? asked = _form.shownProblems[field];
+        if (asked != null) {
+          return problemText(l10n, field, asked, _form.rules!);
+        }
+      }
+    }
     final Problem? problem = _form.attempted
         ? _form.shownProblems[field]
         : null;
@@ -106,6 +145,7 @@ class _RegistrationFieldsState extends State<RegistrationFields> {
     Field field,
     String label, {
     String? help,
+    VoidCallback? onSubmitted,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.md),
@@ -114,7 +154,7 @@ class _RegistrationFieldsState extends State<RegistrationFields> {
         value: _form.value(field),
         focusNode: _focus[field]!,
         onChanged: (String text) => _form.set(field, text),
-        onSubmitted: _review,
+        onSubmitted: onSubmitted ?? _review,
         decoration: InputDecoration(
           labelText: label,
           helperText: help,
@@ -134,7 +174,9 @@ class _RegistrationFieldsState extends State<RegistrationFields> {
     final List<Engine> engines = _form.engines;
     final int errors = _form.attempted
         ? _form.shownProblems.length +
-              engines.where((Engine e) => _form.duplicateOf(e) != null).length
+              (_form.repeatedAccount ? 1 : 0) +
+              (_form.tooManyCombinations ? 1 : 0) +
+              _duplicates().length
         : 0;
     return RegistrationPage(
       notice: errors == 0
@@ -158,7 +200,10 @@ class _RegistrationFieldsState extends State<RegistrationFields> {
           selected: control,
           focusNode: _focus[Field.controlId]!,
           error: _error(l10n, Field.controlId),
-          onSelected: _form.selectControl,
+          onSelected: (String? id) {
+            _removed = false;
+            _form.selectControl(id);
+          },
         ),
         if (control != null) ..._engines(l10n, control),
         for (final Engine engine in engines) ..._scope(l10n, control!, engine),
@@ -233,9 +278,9 @@ class _RegistrationFieldsState extends State<RegistrationFields> {
   }
 
   List<Widget> _scope(AppLocalizations l10n, Control control, Engine engine) {
-    final String? duplicate = _form.attempted
-        ? _form.duplicateOf(engine)
-        : null;
+    final List<(Part, String)> duplicates = _form.attempted
+        ? _duplicates()[engine] ?? const <(Part, String)>[]
+        : const <(Part, String)>[];
     final Set<ScopeWarning> warnings = scopeWarnings(<Field, String>{
       Field.branch: _form.value(Field.branch),
       Field.resource: _form.value(Field.resource),
@@ -243,40 +288,22 @@ class _RegistrationFieldsState extends State<RegistrationFields> {
     final String stack = _form.value(Field.stackName);
     return <Widget>[
       SectionTitle(l10n.whereItApplies(engineLabel(l10n, engine.name))),
-      if (duplicate != null)
+      for (final (Part part, String date) in duplicates)
         Padding(
           padding: const EdgeInsets.only(bottom: AppSpacing.md),
           child: _ErrorText(
-            l10n.errorDuplicate(longDate(duplicate)),
+            duplicates.length == 1
+                ? l10n.errorDuplicate(longDate(date))
+                : l10n.fieldCause(
+                    l10n.combination(part.account, part.region),
+                    l10n.errorDuplicate(longDate(date)),
+                  ),
             live: true,
           ),
         ),
       if (engine == Engine.hook) ...<Widget>[
-        _text(l10n, Field.accountId, l10n.accountId, help: l10n.accountHelp),
-        Padding(
-          padding: const EdgeInsets.only(bottom: AppSpacing.md),
-          child: DropdownButtonFormField<String>(
-            key: ValueKey<String>(control.id),
-            focusNode: _focus[Field.region],
-            isExpanded: true,
-            itemHeight: null,
-            initialValue: _form.value(Field.region).isEmpty
-                ? null
-                : _form.value(Field.region),
-            decoration: InputDecoration(
-              labelText: l10n.region,
-              errorText: _error(l10n, Field.region),
-              errorMaxLines: 4,
-              border: const OutlineInputBorder(),
-            ),
-            items: <DropdownMenuItem<String>>[
-              for (final String region in control.regions)
-                DropdownMenuItem<String>(value: region, child: Text(region)),
-            ],
-            onChanged: (String? region) =>
-                _form.set(Field.region, region ?? ''),
-          ),
-        ),
+        ..._accounts(l10n),
+        ..._regions(l10n, control),
         _text(l10n, Field.stackName, l10n.stackName, help: l10n.stackHelp),
         if (storedStackName(stack) != stack)
           Padding(
@@ -309,6 +336,115 @@ class _RegistrationFieldsState extends State<RegistrationFields> {
         if (warnings.contains(ScopeWarning.everyResource))
           _Warning(l10n.everyResource),
       ],
+    ];
+  }
+
+  List<Widget> _accounts(AppLocalizations l10n) {
+    return <Widget>[
+      Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+        child: Text(
+          l10n.accounts,
+          style: Theme.of(context).textTheme.labelLarge,
+        ),
+      ),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Expanded(
+            child: _text(
+              l10n,
+              Field.accountId,
+              l10n.accountId,
+              help: l10n.accountHelp,
+              onSubmitted: _addAccount,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Padding(
+            // Centered beside the box of the field.
+            padding: const EdgeInsets.only(top: AppSpacing.sm),
+            child: OutlinedButton(
+              onPressed: _addAccount,
+              child: Text(l10n.addAccount),
+            ),
+          ),
+        ],
+      ),
+      Padding(
+        padding: EdgeInsets.only(
+          bottom: _form.accounts.isEmpty ? 0 : AppSpacing.md,
+        ),
+        child: AccountTags(
+          accounts: _form.accounts,
+          onRemove: (String account) {
+            _removed = true;
+            _form.removeAccount(account);
+          },
+          field: _focus[Field.accountId]!,
+        ),
+      ),
+    ];
+  }
+
+  /// A named group of check boxes, with the total of the combinations.
+  List<Widget> _regions(AppLocalizations l10n, Control control) {
+    final String? error = _error(l10n, Field.region);
+    final bool compact = windowSizeOf(context) == WindowSize.compact;
+    final int accounts = _form.countedAccounts.length;
+    final int regions = _form.regions.length;
+    final int total = accounts * regions;
+    final bool over = _form.tooManyCombinations;
+    final String calculation = l10n.combinationTotal(
+      accounts,
+      regions,
+      total,
+      maxCombinations,
+    );
+    return <Widget>[
+      Semantics(
+        container: true,
+        explicitChildNodes: true,
+        label: l10n.regions,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            ExcludeSemantics(
+              child: Text(
+                l10n.regions,
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
+            ),
+            Wrap(
+              spacing: AppSpacing.md,
+              children: <Widget>[
+                for (final (int i, String region) in control.regions.indexed)
+                  SizedBox(
+                    width: compact ? double.infinity : _regionWidth,
+                    child: CheckboxListTile(
+                      focusNode: i == 0 ? _focus[Field.region] : null,
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: Text(region),
+                      value: _form.regions.contains(region),
+                      onChanged: (bool? chosen) =>
+                          _form.chooseRegion(region, chosen: chosen ?? false),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      if (error != null) _ErrorText(error),
+      // One account needs no total until it has Regions to multiply.
+      if (over ||
+          !(accounts == 1 && regions == 0) &&
+              (total > 1 || _form.accounts.isNotEmpty || _removed))
+        over
+            ? _ErrorText(calculation, live: true)
+            : Semantics(liveRegion: true, child: Text(calculation)),
+      const SizedBox(height: AppSpacing.md),
     ];
   }
 
