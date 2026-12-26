@@ -219,57 +219,93 @@ One change is not undone by a revert: see "Permission of the exceptions function
 
 ## Permission of the exceptions function
 
-The permission that lets the API invoke the exceptions function (`ExceptionsPermission`) moves to a resource policy
-(`AWS::Lambda::ResourcePolicy`) in two deployments, each with its own pull request, `deploy` and `apply`. A function has
-one policy and both resource types write it. Use only `deploy` and `apply`: do not edit the policy by hand.
+The API invokes the exceptions function, `fnc-useast2-ctrlportal-exceptions-read-org`, through a resource policy
+(`AWS::Lambda::ResourcePolicy`) that allows its route and denies every other invocation. Its role and its log group keep
+the name `...-exceptions-org`. A function has one policy and both `AWS::Lambda::Permission` and the resource policy write
+it: never use both for one function, and do not edit the policy by hand.
 
-### Deployment 1: retain the permission
+A resource policy cannot be added to a function that already has a permission: CloudFormation refuses the plan. The
+function is therefore replaced under a new name and receives its policy before the API reaches it (`DependsOn` of the
+integration).
 
-The permission gets `DeletionPolicy` and `UpdateReplacePolicy` `Retain`. The API keeps working: the policy of the
-function is not touched.
+### The deployment that replaces the function
 
-The plan must show `ExceptionsPermission` as **Modify** with replacement `False`, and nothing added, removed or replaced.
-Functions can also show as modified when the build of their code differs, with rows that depend on them. Stop, and do
-not `apply`, if a permission shows as replaced or may be replaced, or if the plan says that the application stack has no
-changes: without this deployment the next one would delete the statement.
+Deploy it alone, with sample data. Some reads can fail for a moment while the API takes the new function; three 5xx in
+five minutes send the alarm email.
 
-Go on only when the stack is `UPDATE_COMPLETE` and the deployed template shows both policies. `UPDATE_COMPLETE` alone
-does not show that they were recorded. This only reads:
+1. **Before the merge:** sign in and read the exceptions list, so that a later failure is known to come from this change.
+2. **Before `apply`:** the plan must show these rows. The summary marks two of them, **REPLACED** and **DELETED**.
 
-```
-aws cloudformation get-template --stack-name stk-useast2-ctrlportal-app-org --template-stage Processed \
-  --region us-east-2 --profile <profile> --query "TemplateBody.Resources.ExceptionsPermission"
-```
+   | Logical ID | Action | Replacement | `PolicyAction` |
+   |---|---|---|---|
+   | `ExceptionsFunction` | Modify | `True` | `ReplaceAndDelete` |
+   | `ExceptionsResourcePolicy` | Add | | |
+   | `ExceptionsIntegration` | Modify | `False` | |
+   | `ExceptionsPermission` | Remove | | `Retain` |
 
-The answer must hold `"DeletionPolicy": "Retain"` and `"UpdateReplacePolicy": "Retain"`. If it is `null`, run it again
-without `--query` and look for `ExceptionsPermission` in the template.
+   This only reads:
 
-**Way back.** If `apply` fails, CloudFormation rolls back and nothing needs repair: correct the cause, run `deploy` and
-`apply` again. After a successful `apply` it can stay as it is.
+   ```
+   aws cloudformation describe-change-set --stack-name stk-useast2-ctrlportal-app-org --change-set-name <plan> \
+     --region us-east-2 --profile <profile> \
+     --query "Changes[].ResourceChange.[LogicalResourceId,Action,PolicyAction,Replacement]" --output table
+   ```
 
-### Deployment 2: the resource policy replaces it
+   Do not `apply` with any other addition, removal or replacement. Rows that only follow a new build of the shared code
+   are explained to the owner first.
+3. **During `apply`:** in the events of the stack, the order is function, policy, integration and then the cleanup, which
+   deletes the old function.
+4. **As soon as `apply` ends, green or red:** sign in and read the list. The smoke test and an answer of 401 without a
+   token prove nothing about this permission. The read leaves its access record in the log group of the exceptions
+   function, as before.
+5. **The old function no longer exists.** This read must answer `ResourceNotFoundException`:
 
-`ExceptionsPermission` leaves the template (CloudFormation does not delete its statement) and the resource policy is
-added: it allows the API route and denies every other invocation. Deploy it alone, with sample data. Then sign in and
-read the exceptions list: an answer of 401 without a token proves nothing.
+   ```
+   aws lambda get-function --function-name fnc-useast2-ctrlportal-exceptions-org --region us-east-2 \
+     --profile <profile> --query Configuration.FunctionName
+   ```
 
-**Way back after a failed `apply`** (`UPDATE_ROLLBACK_COMPLETE`). Read the list first.
+   If it still exists, delete it with the owner's approval. A green stack does not replace this check.
+6. **The policy of the new function** holds `AllowApiRoute` and `DenyOtherInvocation` and nothing else (this only reads):
 
-- It reads: nothing to repair. Correct the cause and deploy again.
-- It answers 5xx: the rollback removed the new policy, and with it the permission. CloudFormation still counts the old
-  permission as present, so applying the previous template again repairs nothing. In one pull request:
-  1. Revert the pull request of deployment 2: the resource policy of the exceptions function leaves the template and the
-     permission comes back. Never deploy both resource types for one function.
-  2. Give the permission a **new logical ID** (for example `ExceptionsInvokePermission`) with the same properties, both
-     `Retain` policies and the same metadata.
-  3. Use the new name in the test of the permission in `tests/test_templates.py`.
+   ```
+   aws lambda get-policy --function-name fnc-useast2-ctrlportal-exceptions-read-org --region us-east-2 \
+     --profile <profile> --query Policy --output text
+   ```
 
-  Then `deploy` and `apply`, and read the list.
+7. **Direct invocation** (it invokes functions: it needs the owner's approval at that moment). For
+   `fnc-useast2-ctrlportal-exceptions-read-org` and `fnc-useast2-ctrlportal-register-org`, by name and with the
+   qualifier `$LATEST`:
 
-**Way back after a successful `apply`.** Use it only when the signed-in read of the exceptions list fails. Keep the
-resource policy and remove only its `Deny` statement, in one pull request that also changes the test that asserts that
-statement; then `deploy` and `apply`, and read the list. The `Allow` of the API route stays. Do not remove the resource
-from the template: that deletes the whole policy of the function, also a permission added in the same update.
+   ```
+   aws lambda invoke --function-name <function> --region us-east-2 --profile <profile> <output file>
+   aws lambda invoke --function-name <function> --qualifier '$LATEST' --region us-east-2 --profile <profile> <output file>
+   ```
+
+   Use a profile that is allowed to invoke functions. Expected result: each of the four calls fails with
+   `AccessDeniedException`, its message says that a resource-based policy denies it explicitly, and the list still reads
+   through the API. Any other denial proves nothing.
+
+The deployment is complete with checks 4 to 7.
+
+### If it stops
+
+| It stops at | Read | How to continue |
+|---|---|---|
+| Plan refused (`deploy` red) | The list reads; nothing changed | Read the reason in the change set; do not turn validation off |
+| `UPDATE_ROLLBACK_COMPLETE` | The list reads, with the old function and its permission | Correct the cause, `deploy`, `apply` |
+| `UPDATE_ROLLBACK_FAILED` | The list, and the function that the integration points to | "Continue update rollback", then as above |
+| `apply` red after the stack (site or smoke test) | The list reads | Run `deploy` and `apply` again |
+
+### Way back
+
+1. **The list answers 5xx and the function logs no request:** remove only the `Deny` statement, in one pull request with
+   the test that asserts it; then `deploy` and `apply`, and read the list. The policy is updated in place. Do not remove
+   the resource: that deletes the whole policy of the function.
+2. **Any other reason:** in one pull request, revert the change and add `DependsOn: ExceptionsPermission` to
+   `ExceptionsIntegration`, so that the permission exists before the API returns to the old name; adjust the tests. Then
+   `deploy` and `apply`, and read the list. The plan shows the function replaced, the permission added and the resource
+   policy removed.
 
 ## Rebuild after the application stack was deleted
 
@@ -314,7 +350,8 @@ After either one:
 
 CloudWatch Logs Insights, us-east-2.
 
-Reads and refusals of the exceptions, in `/aws/lambda/fnc-useast2-ctrlportal-exceptions-org`:
+Reads and refusals of the exceptions, in `/aws/lambda/fnc-useast2-ctrlportal-exceptions-org` (the log group of the
+function `...-exceptions-read-org`):
 
 ```
 fields time, sub, result, reference

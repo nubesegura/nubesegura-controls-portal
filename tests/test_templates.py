@@ -260,36 +260,53 @@ def test_the_own_address_stops_without_its_certificate() -> None:
     ]
 
 
-def test_only_the_route_invokes_the_registration_function() -> None:
-    policy = resources("AWS::Lambda::ResourcePolicy")["RegisterResourcePolicy"]
+@pytest.mark.parametrize("mode", ["sample", "real"])
+@pytest.mark.parametrize(
+    ("name", "function", "method_and_path"),
+    [
+        ("ExceptionsResourcePolicy", "ExceptionsFunction", "GET/api/exceptions"),
+        ("RegisterResourcePolicy", "RegisterFunction", "POST/api/exception-registrations"),
+    ],
+)
+def test_only_the_route_invokes_the_function(mode: str, name: str, function: str, method_and_path: str) -> None:
+    policy = resources("AWS::Lambda::ResourcePolicy", mode)[name]
     allow_route, deny = policy["PolicyDocument"]["Statement"]
-    arn = {"Fn::GetAtt": ["RegisterFunction", "Arn"]}
+    arn = {"Fn::GetAtt": [function, "Arn"]}
     route = {
-        "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/POST"
-        "/api/exception-registrations"
+        "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/" + method_and_path
     }
 
+    assert "Condition" not in load()["Resources"][name]
     assert policy["ResourceArn"] == arn
-    assert allow_route["Principal"] == {"Service": "apigateway.amazonaws.com"}
-    assert allow_route["Condition"]["ArnLike"] == {"aws:SourceArn": route}
+    assert allow_route == {
+        "Sid": "AllowApiRoute",
+        "Effect": "Allow",
+        "Principal": {"Service": "apigateway.amazonaws.com"},
+        "Action": "lambda:InvokeFunction",
+        "Resource": arn,
+        "Condition": {
+            "StringEquals": {"aws:SourceAccount": {"Ref": "AWS::AccountId"}},
+            "ArnLike": {"aws:SourceArn": route},
+        },
+    }
     assert deny["Effect"] == "Deny" and deny["Principal"] == "*"
     assert list(deny["Action"]) == ["lambda:InvokeFunction", "lambda:InvokeFunctionUrl"]
-    assert deny["Resource"] == [arn, {"Fn::Sub": "${RegisterFunction.Arn}:*"}]
+    # By name and with any qualifier, $LATEST included.
+    assert deny["Resource"] == [arn, {"Fn::Sub": "${" + function + ".Arn}:*"}]
     assert deny["Condition"] == {"ArnNotLike": {"aws:SourceArn": route}}
-    # Both resource types write the same policy.
-    permitted = [item["FunctionName"] for item in resources("AWS::Lambda::Permission").values()]
-    assert {"Ref": "RegisterFunction"} not in permitted
+    # Both resource types write the same policy: no permission names the function, in any form.
+    assert function not in json.dumps(list(resources("AWS::Lambda::Permission", mode).values()))
 
 
-def test_the_permission_of_the_list_stays_when_the_stack_lets_it_go() -> None:
-    permission = load()["Resources"]["ExceptionsPermission"]
+def test_the_list_function_exists_with_its_policy_before_the_api_reaches_it() -> None:
+    template = load()["Resources"]
+    region = {"R": {"Fn::Join": ["", {"Fn::Split": ["-", {"Ref": "AWS::Region"}]}]}}
 
-    assert (permission["DeletionPolicy"], permission["UpdateReplacePolicy"]) == ("Retain", "Retain")
-    # CloudFormation may see no change in an update of the policies alone.
-    assert permission["Metadata"]
-    # The resource policy that replaces it goes in a later deployment.
-    policies = resources("AWS::Lambda::ResourcePolicy").values()
-    assert {"Fn::GetAtt": ["ExceptionsFunction", "Arn"]} not in [item["ResourceArn"] for item in policies]
+    # A new name: the function is created, and receives its policy, before the integration moves to it.
+    assert template["ExceptionsFunction"]["Properties"]["FunctionName"] == {
+        "Fn::Sub": ["fnc-${R}-ctrlportal-exceptions-read-org", region]
+    }
+    assert template["ExceptionsIntegration"]["DependsOn"] == "ExceptionsResourcePolicy"
 
 
 def test_the_audit_records_are_protected_whatever_the_parameters_say() -> None:
