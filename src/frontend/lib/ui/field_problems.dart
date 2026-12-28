@@ -15,7 +15,7 @@ String problemText(
   return switch (field) {
     Field.controlId => l10n.errorControl,
     Field.engine => l10n.errorEngine,
-    Field.accountId => l10n.errorAccount,
+    Field.accountId => empty ? l10n.errorAccountRequired : l10n.errorAccount,
     Field.region => l10n.errorRegion,
     Field.stackName => empty ? l10n.errorStackName : l10n.errorStackCharacters,
     Field.logicalId => switch (problem) {

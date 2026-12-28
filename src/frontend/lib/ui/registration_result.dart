@@ -10,6 +10,7 @@ import '../session/browser.dart';
 import 'field_problems.dart';
 import 'labels.dart';
 import 'registration_page.dart';
+import 'registration_review.dart';
 import 'sample_strip.dart';
 
 /// The only host of the rules repository, as in the example of the contract.
@@ -32,12 +33,17 @@ class RegistrationResultView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final Map<Engine, RegistrationOutcome> outcomes = form.outcomes;
+    final Map<Part, RegistrationOutcome?> outcomes = form.outcomes;
     final bool simulation =
-        outcomes.values.every(_simulated) && !outcomes.keys.any(form.doubtful);
+        outcomes.values.any(_simulated) &&
+        outcomes.keys.every(
+          (Part part) =>
+              !form.doubtful(part) &&
+              (form.skipped(part) || _simulated(outcomes[part])),
+        );
     // With an entry on screen, copying it is the main action.
     final bool entry = outcomes.values.any(
-      (RegistrationOutcome o) => o is RegistrationAccepted && o.entry != null,
+      (RegistrationOutcome? o) => o is RegistrationAccepted && o.entry != null,
     );
     final Widget toList = Text(l10n.goToExceptions);
     return RegistrationPage(
@@ -47,31 +53,142 @@ class RegistrationResultView extends StatelessWidget {
         child: Text(l10n.registerAnother),
       ),
       primary: entry
-          ? OutlinedButton(onPressed: onList, child: toList)
-          : FilledButton(onPressed: onList, child: toList),
-      children: simulation
-          ? _simulation(context)
-          : <Widget>[
-              for (final (int i, MapEntry<Engine, RegistrationOutcome> part)
-                  in outcomes.entries.indexed)
-                _Part(
-                  key: ValueKey<Engine>(part.key),
-                  form: form,
-                  browser: browser,
-                  engine: part.key,
-                  outcome: part.value,
-                  first: i == 0,
-                ),
-            ],
+          ? OutlinedButton(
+              onPressed: form.sending ? null : onList,
+              child: toList,
+            )
+          // Leaving is refused while something is being sent.
+          : FilledButton(
+              onPressed: form.sending ? null : onList,
+              child: toList,
+            ),
+      children: simulation ? _simulation(context) : _results(context),
     );
   }
 
-  static bool _simulated(RegistrationOutcome outcome) =>
+  static bool _simulated(RegistrationOutcome? outcome) =>
       outcome is RegistrationAccepted &&
       outcome.result == RegistrationResult.simulated;
 
+  List<Part> get _combinations => <Part>[
+    for (final Part part in form.outcomes.keys)
+      if (part.engine == Engine.hook) part,
+  ];
+
+  List<Widget> _results(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final Map<Part, RegistrationOutcome?> outcomes = form.outcomes;
+    final bool many = _combinations.length > 1;
+    final List<Part> retryable = form.retryable;
+    final List<Part> invalid = <Part>[
+      for (final Part part in outcomes.keys)
+        if (form.canFix &&
+            outcomes[part] is RegistrationRefused &&
+            (outcomes[part]! as RegistrationRefused).kind ==
+                RefusalKind.invalid)
+          part,
+    ];
+    Widget back() => _action(
+      OutlinedButton(
+        onPressed: form.sending ? null : form.fix,
+        child: Text(l10n.backToEdit),
+      ),
+    );
+    Widget again() => _action(_retryButton(l10n, retryable.length));
+    return <Widget>[
+      if (many) ..._summary(context),
+      for (final (int i, Part part) in outcomes.keys.indexed)
+        _Part(
+          key: ValueKey<Part>(part),
+          form: form,
+          browser: browser,
+          part: part,
+          many: many,
+          first: i == 0,
+          // With one combination, each button follows the last part that
+          // needs it; with many, they follow all the parts.
+          actions: <Widget>[
+            if (!many && part == invalid.lastOrNull) back(),
+            if (!many && part == retryable.lastOrNull) again(),
+          ],
+        ),
+      if (many && invalid.isNotEmpty) back(),
+      if (many && retryable.isNotEmpty) again(),
+    ];
+  }
+
+  /// The totals of the combinations: all that is announced of them.
+  List<Widget> _summary(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final ThemeData theme = Theme.of(context);
+    final StatusColors status = theme.extension<StatusColors>()!;
+    final bool sample = form.sample;
+    final List<Part> all = _combinations;
+    final int done = all.where((Part part) {
+      final RegistrationOutcome? answer = form.outcomes[part];
+      return !form.doubtful(part) &&
+          answer is RegistrationAccepted &&
+          answer.result ==
+              (sample
+                  ? RegistrationResult.simulated
+                  : RegistrationResult.registered);
+    }).length;
+    // Success only when the Checkov entry, if any, ended well too.
+    final bool complete =
+        done == all.length &&
+        form.outcomes.entries.every(
+          (MapEntry<Part, RegistrationOutcome?> e) =>
+              e.key.engine == Engine.hook || e.value is RegistrationAccepted,
+        );
+    return <Widget>[
+      _Heading(
+        icon: complete ? Icons.check_circle_outline : Icons.warning_amber,
+        color: complete ? status.success : status.warning,
+        text: sample
+            ? l10n.simulatedOf(done, all.length)
+            : l10n.registeredOf(done, all.length),
+        takesFocus: true,
+        answer: form.outcomes,
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      if (done > 0 && !sample)
+        Text(l10n.validThrough(longDate(form.value(Field.expiresOn)))),
+      const SizedBox(height: AppSpacing.md),
+    ];
+  }
+
+  Widget _action(Widget button) => Padding(
+    padding: const EdgeInsets.only(top: AppSpacing.sm),
+    child: Align(alignment: Alignment.centerLeft, child: button),
+  );
+
+  Widget _retryButton(AppLocalizations l10n, int count) {
+    if (!form.retrying) {
+      return OutlinedButton(
+        onPressed: form.sending ? null : form.retry,
+        child: Text(count > 1 ? l10n.tryAgainCount(count) : l10n.tryAgain),
+      );
+    }
+    return OutlinedButton.icon(
+      onPressed: null,
+      icon: const SizedBox.square(
+        dimension: AppSpacing.md,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      ),
+      label: Text(sendingLabel(l10n, form)),
+    );
+  }
+
   List<Widget> _simulation(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final List<Part> combinations = _combinations;
+    final bool many = combinations.length > 1;
+    String? known(Part part) => switch (form.outcomes[part]) {
+      RegistrationRefused(:final String? expiresOn) => l10n.errorDuplicate(
+        longDate(expiresOn!),
+      ),
+      _ => null,
+    };
     return <Widget>[
       _Heading(
         icon: Icons.info_outline,
@@ -82,18 +199,24 @@ class RegistrationResultView extends StatelessWidget {
       ),
       const SizedBox(height: AppSpacing.md),
       Text('${form.control?.id}  ${form.control?.title}'),
-      for (final Engine engine in form.outcomes.keys) ...<Widget>[
-        SectionTitle(engineLabel(l10n, engine.name)),
-        if (engine == Engine.hook) ...<Widget>[
-          Text('${l10n.awsAccount}: ${form.value(Field.accountId)}'),
-          Text(
-            '${l10n.stack}: '
-            '${storedStackName(form.value(Field.stackName))}',
-          ),
-        ] else
-          Text('${l10n.repository}: ${form.value(Field.repo)}'),
+      if (combinations.isNotEmpty) ...<Widget>[
+        SectionTitle(engineLabel(l10n, Engine.hook.name)),
+        if (!many) Text('${l10n.awsAccount}: ${combinations.single.account}'),
+        Text('${l10n.stack}: ${storedStackName(form.value(Field.stackName))}'),
+        for (final (int i, Part part) in combinations.indexed) ...<Widget>[
+          if (many)
+            Text('${i + 1}. ${l10n.combination(part.account, part.region)}'),
+          if (known(part) case final String cause) Text(cause),
+        ],
         Text('${l10n.expires}: ${longDate(form.value(Field.expiresOn))}'),
       ],
+      for (final Part part in form.outcomes.keys)
+        if (part.engine == Engine.checkov) ...<Widget>[
+          SectionTitle(engineLabel(l10n, part.engine.name)),
+          Text('${l10n.repository}: ${form.value(Field.repo)}'),
+          if (known(part) case final String cause) Text(cause),
+          Text('${l10n.expires}: ${longDate(form.value(Field.expiresOn))}'),
+        ],
     ];
   }
 }
@@ -107,6 +230,9 @@ class _Heading extends StatefulWidget {
     required this.text,
     required this.takesFocus,
     required this.answer,
+    this.header = true,
+    this.announced = true,
+    this.followsAnswer = true,
   });
 
   final IconData icon;
@@ -116,8 +242,16 @@ class _Heading extends StatefulWidget {
   /// The first one gets the focus when the result opens.
   final bool takesFocus;
 
-  /// The answer it is the title of; null for a whole result.
-  final RegistrationOutcome? answer;
+  /// What it is the title of; a new one moves the focus here.
+  final Object? answer;
+
+  final bool header;
+
+  /// False where a summary already says it.
+  final bool announced;
+
+  /// False beside a summary, which keeps the focus after a new try.
+  final bool followsAnswer;
 
   @override
   State<_Heading> createState() => _HeadingState();
@@ -137,7 +271,9 @@ class _HeadingState extends State<_Heading> {
   @override
   void didUpdateWidget(_Heading oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.answer != widget.answer) _requestFocus();
+    if (widget.followsAnswer && oldWidget.answer != widget.answer) {
+      _requestFocus();
+    }
   }
 
   void _requestFocus() {
@@ -156,10 +292,12 @@ class _HeadingState extends State<_Heading> {
   Widget build(BuildContext context) {
     return MergeSemantics(
       child: Semantics(
-        header: true,
-        liveRegion: true,
+        header: widget.header,
+        liveRegion: widget.announced,
         child: Focus(
           focusNode: _focus,
+          canRequestFocus: widget.followsAnswer,
+          skipTraversal: !widget.followsAnswer,
           child: Row(
             children: <Widget>[
               Icon(widget.icon, color: widget.color),
@@ -183,16 +321,25 @@ class _Part extends StatelessWidget {
     super.key,
     required this.form,
     required this.browser,
-    required this.engine,
-    required this.outcome,
+    required this.part,
+    required this.many,
     required this.first,
+    required this.actions,
   });
 
   final RegistrationForm form;
   final Browser browser;
-  final Engine engine;
-  final RegistrationOutcome outcome;
+  final Part part;
+
+  /// One line among several combinations, under their summary.
+  final bool many;
   final bool first;
+
+  /// The buttons that follow this part.
+  final List<Widget> actions;
+
+  Engine get engine => part.engine;
+  RegistrationOutcome? get outcome => form.outcomes[part];
 
   @override
   Widget build(BuildContext context) {
@@ -204,12 +351,17 @@ class _Part extends StatelessWidget {
     final String notDone = hook
         ? l10n.stateNotRegistered
         : l10n.stateNotPrepared;
-    final bool doubtful = form.doubtful(engine);
+    final bool doubtful = form.doubtful(part);
     final (IconData icon, Color color, String state) = switch (outcome) {
       _ when doubtful => (
         Icons.help_outline,
         status.warning,
         l10n.stateNotConfirmed,
+      ),
+      null => (
+        Icons.remove_circle_outline,
+        theme.colorScheme.onSurfaceVariant,
+        l10n.stateNotSent,
       ),
       RegistrationAccepted(:final RegistrationResult result) =>
         switch (result) {
@@ -236,24 +388,32 @@ class _Part extends StatelessWidget {
             ? (Icons.help_outline, status.warning, l10n.stateNotConfirmed)
             : (Icons.cancel_outlined, error, notDone),
     };
+    final bool line = many && hook;
+    // Beside a summary, which already speaks for what went well.
+    final bool silent = line || (many && outcome is RegistrationAccepted);
+    final List<Widget> details = doubtful
+        ? <Widget>[Text(l10n.resultNotConfirmed), ..._causeAfterUnclear(l10n)]
+        : _details(context, l10n);
     return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+      padding: EdgeInsets.only(bottom: line ? AppSpacing.md : AppSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           _Heading(
             icon: icon,
             color: color,
-            text: l10n.engineState(engineLabel(l10n, engine.name), state),
-            takesFocus: first,
+            text: line
+                ? l10n.combinationState(part.account, part.region, state)
+                : l10n.engineState(engineLabel(l10n, engine.name), state),
+            takesFocus: !many && first,
             answer: outcome,
+            header: !line,
+            announced: !silent,
+            followsAnswer: !many,
           ),
-          const SizedBox(height: AppSpacing.sm),
-          if (doubtful) ...<Widget>[
-            Text(l10n.resultNotConfirmed),
-            ..._causeAfterUnclear(l10n),
-          ] else
-            ..._details(context, l10n),
+          if (details.isNotEmpty) const SizedBox(height: AppSpacing.sm),
+          ...details,
+          ...actions,
         ],
       ),
     );
@@ -261,10 +421,12 @@ class _Part extends StatelessWidget {
 
   List<Widget> _details(BuildContext context, AppLocalizations l10n) {
     switch (outcome) {
+      case null:
+        return const <Widget>[];
       case RegistrationAccepted(:final String? entry, :final repositoryUrl):
         if (entry != null) {
           return <Widget>[
-            if (form.replacesExpired(engine))
+            if (form.replacesExpired(part))
               WarningLine(
                 l10n.replaceExpiredEntry,
                 padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -274,11 +436,12 @@ class _Part extends StatelessWidget {
           ];
         }
         return <Widget>[
-          if (engine == Engine.hook)
+          // With many combinations the date is said once, with the totals.
+          if (engine == Engine.hook && !many)
             Text(l10n.validThrough(longDate(form.value(Field.expiresOn)))),
         ];
-      case RegistrationRefused():
-        return _refusal(l10n, outcome as RegistrationRefused);
+      case final RegistrationRefused refusal:
+        return _refusal(l10n, refusal);
       case RegistrationUnconfirmed(:final String? reference):
         return <Widget>[
           Text(
@@ -286,14 +449,13 @@ class _Part extends StatelessWidget {
                 ? l10n.resultNotConfirmed
                 : _unexpected(l10n, reference),
           ),
-          _retryButton(l10n),
         ];
     }
   }
 
   /// The cause of a later answer, without saying that nothing was registered.
   List<Widget> _causeAfterUnclear(AppLocalizations l10n) {
-    final RegistrationOutcome later = outcome;
+    final RegistrationOutcome? later = outcome;
     if (later is! RegistrationRefused) return const <Widget>[];
     final String? expiresOn = later.expiresOn;
     return switch (later.kind) {
@@ -304,10 +466,7 @@ class _Part extends StatelessWidget {
               : l10n.errorMayBeThisExpires(longDate(expiresOn)),
         ),
       ],
-      RefusalKind.unavailable => <Widget>[
-        Text(l10n.hookNotAvailableNow),
-        _retryButton(l10n),
-      ],
+      RefusalKind.unavailable => <Widget>[Text(l10n.hookNotAvailableNow)],
       _ => _refusal(l10n, later),
     };
   }
@@ -325,13 +484,6 @@ class _Part extends StatelessWidget {
               problemText(l10n, field, problem, form.rules!),
             ),
           ),
-        if (form.canFix)
-          _button(
-            OutlinedButton(
-              onPressed: form.sending ? null : form.fix,
-              child: Text(l10n.backToEdit),
-            ),
-          ),
       ],
       RefusalKind.forbidden => <Widget>[Text(l10n.noAccessMessage)],
       RefusalKind.duplicate => <Widget>[
@@ -342,17 +494,14 @@ class _Part extends StatelessWidget {
         ),
       ],
       RefusalKind.unavailable => <Widget>[
-        Text(
-          engine == Engine.hook
-              ? l10n.hookNotAvailable
-              : l10n.checkovNotAvailable,
-        ),
-        _retryButton(l10n),
+        Text(switch (engine) {
+          Engine.checkov => l10n.checkovNotAvailable,
+          // "Nothing was registered" would deny the other combinations.
+          Engine.hook when many => l10n.hookNotAvailableNow,
+          Engine.hook => l10n.hookNotAvailable,
+        }),
       ],
-      RefusalKind.tooManyRequests => <Widget>[
-        Text(l10n.tooManyRequests),
-        _retryButton(l10n),
-      ],
+      RefusalKind.tooManyRequests => <Widget>[Text(l10n.tooManyRequests)],
       RefusalKind.tooLarge || RefusalKind.blocked => <Widget>[Text(unexpected)],
     };
   }
@@ -381,38 +530,6 @@ class _Part extends StatelessWidget {
       Text(l10n.stepRelease),
       Text(l10n.stepUpdate),
     ];
-  }
-
-  Widget _button(Widget button) => Padding(
-    padding: const EdgeInsets.only(top: AppSpacing.sm),
-    child: button,
-  );
-
-  Widget _retryButton(AppLocalizations l10n) {
-    if (form.retrying != engine) {
-      return _button(
-        OutlinedButton(
-          onPressed: form.sending ? null : () => form.retry(engine),
-          child: Text(l10n.tryAgain),
-        ),
-      );
-    }
-    return _button(
-      OutlinedButton.icon(
-        onPressed: null,
-        icon: const SizedBox.square(
-          dimension: AppSpacing.md,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
-        label: Text(
-          form.sample
-              ? l10n.simulating
-              : engine == Engine.hook
-              ? l10n.registering
-              : l10n.preparing,
-        ),
-      ),
-    );
   }
 }
 

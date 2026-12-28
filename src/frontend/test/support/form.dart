@@ -81,13 +81,17 @@ Future<void> chooseControl(WidgetTester tester, String id) async {
   await press(tester, find.textContaining('$id  '));
 }
 
+Future<void> pressRegion(WidgetTester tester, String region) =>
+    press(tester, find.widgetWithText(CheckboxListTile, region));
+
+Future<void> addAccount(WidgetTester tester, String account) async {
+  await type(tester, 'Account ID', account);
+  await press(tester, find.widgetWithText(OutlinedButton, 'Add'));
+}
+
 Future<void> fillHook(WidgetTester tester, {bool region = true}) async {
   await type(tester, 'Account ID', '111111111111');
-  if (region) {
-    await press(tester, find.byType(DropdownButtonFormField<String>));
-    await tester.tap(find.text('us-east-2').last);
-    await tester.pumpAndSettle();
-  }
+  if (region) await pressRegion(tester, 'us-east-2');
   await type(tester, 'Stack name', 'example-stack');
   if (field('Logical ID').evaluate().isNotEmpty) {
     await type(tester, 'Logical ID', 'ExampleQueue');

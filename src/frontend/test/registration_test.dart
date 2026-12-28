@@ -83,7 +83,11 @@ void fill(RegistrationForm form, Map<String, Object?> body) {
   }
   for (final Field field in Field.values) {
     if (field == Field.controlId || field == Field.engine) continue;
-    if (body[field.wire] case final String value) form.set(field, value);
+    if (body[field.wire] case final String value) {
+      field == Field.region
+          ? form.chooseRegion(value, chosen: true)
+          : form.set(field, value);
+    }
   }
 }
 
@@ -119,12 +123,11 @@ void main() {
         reason: name,
       );
       if ((one['errors']! as List<Object?>).isNotEmpty) continue;
+      final Part part = form.parts.single;
       final Map<String, String> sent = requestBody(
-        Engine.named(body['engine']! as String)!,
+        part.engine,
         body['control_id']! as String,
-        <Field, String>{
-          for (final Field field in Field.values) field: form.value(field),
-        },
+        form.valuesOf(part),
       );
       expect(sent, <String, Object?>{
         ...body,
@@ -298,12 +301,12 @@ void main() {
     final (_, RegistrationForm form) = await openForm();
     form.selectControl('SC-AWS-LAMBDA-002');
     form
-      ..set(Field.region, 'us-west-2')
+      ..chooseRegion('us-west-2', chosen: true)
       ..set(Field.logicalId, 'ExampleFunction')
       ..set(Field.accountId, '111111111111');
 
     form.selectControl('SC-AWS-TAG-001');
-    expect(form.value(Field.region), isEmpty);
+    expect(form.regions, isEmpty);
     expect(form.value(Field.logicalId), isEmpty);
     expect(form.value(Field.accountId), '111111111111');
 
@@ -337,11 +340,10 @@ void main() {
           ..dataMode = mode
           ..exceptions = <Object?>[record(base)],
       );
-      final Engine engine = base == 'checkov' ? Engine.checkov : Engine.hook;
       fill(form, object(object(cases['bases'])[base]));
 
       expect(await form.review(), !stops, reason: '$base $mode');
-      expect(form.duplicateOf(engine), stops ? '2027-03-01' : null);
+      expect(form.duplicateOf(form.parts.single), stops ? '2027-03-01' : null);
     }
   });
 
@@ -365,7 +367,7 @@ void main() {
 
     expect(h.backend.registrations, hasLength(1));
     expect(form.step, FormStep.done);
-    expect(form.outcomes[Engine.checkov], isA<RegistrationUnconfirmed>());
+    expect(form.outcomes.values.single, isA<RegistrationUnconfirmed>());
   });
 
   test('both engines send one request each with one date and reason', () async {

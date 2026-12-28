@@ -86,6 +86,13 @@ final RegExp _visible = RegExp(r'[\p{L}\p{N}\p{P}\p{S}]', unicode: true);
 const Set<int> _blank = <int>{0x115F, 0x1160, 0x2800, 0x3164, 0xFFA0};
 final RegExp _date = RegExp(r'^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
 
+/// The most accounts x Regions of one submission.
+const int maxCombinations = 10;
+
+/// One request of a submission: the Checkov entry, with no account nor Region,
+/// or one account and Region of a hook.
+typedef Part = ({Engine engine, String account, String region});
+
 const int minReason = 10;
 const int maxReason = 500;
 
