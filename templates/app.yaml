@@ -1153,11 +1153,11 @@ Resources:
               NoncurrentDays: 30
             AbortIncompleteMultipartUpload:
               DaysAfterInitiation: 7
-          # Audit records: 90 days, and one more as an old version. The shorter of the two rules applies to them.
+          # Audit records: 365 days, and one more as an old version. For old versions the shorter rule wins: 1 day here.
           - Id: expire-audit-records
             Status: Enabled
             Prefix: audit/
-            ExpirationInDays: 90
+            ExpirationInDays: 365
             NoncurrentVersionExpiration:
               NoncurrentDays: 1
       Tags:
