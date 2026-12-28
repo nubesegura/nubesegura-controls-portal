@@ -382,7 +382,7 @@ def test_the_audit_records_are_protected_whatever_the_parameters_say() -> None:
         except_for([break_glass, root]),
     ]
     assert rule["Status"] == "Enabled"
-    assert (rule["Prefix"], rule["ExpirationInDays"]) == ("audit/", 90)
+    assert (rule["Prefix"], rule["ExpirationInDays"]) == ("audit/", 365)
     assert rule["NoncurrentVersionExpiration"] == {"NoncurrentDays": 1}
 
 
