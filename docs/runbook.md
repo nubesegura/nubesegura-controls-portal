@@ -183,6 +183,8 @@ one, the table is connected by the switch itself.
   not disconnect the table:** a value that the workflow does not receive keeps what the stack stores. That stored value
   also connects the table again at the next switch to `real`.
 - With `sample` the portal shows sample data for every source, and the publications fail until real data is back.
+  Before going back, ask each publisher to turn off its publication. The log group of the publication function is deleted
+  with it: save what you need from it first.
 
 ## Own address
 

@@ -4,7 +4,7 @@ A read-only web portal, behind login, that shows the security controls of the or
 for every allowed group, and the exceptions to those controls for administrators only. Authorization is enforced on the
 server.
 
-**Status:** deployed with sample data. The portal is moving to its own address in
+**Status:** set to real data, with no source connected yet. The portal is moving to its own address in
 [steps](docs/runbook.md#own-address) and answers on the CloudFront address until then. Real data is not loaded.
 
 ## Documentation
