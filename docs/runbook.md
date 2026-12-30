@@ -60,6 +60,11 @@ Until M4 is done the login does not work. That is expected.
 - Secret of the repository: `CHECKOV_RULES_READ_TOKEN` (fine-grained token, only the rules repository, contents read,
   with an expiry date).
 - No GitHub variables are needed.
+- Findings tracker: secret of the repository `FINDINGS_INGEST_URL`, the address of its reception, delivered privately by
+  the owner of the tracker; a secret and never a variable. `findings-report` (gitleaks, pip-audit) and the `report` job
+  of `infra-scan` (Checkov) send from `main`, on each push and weekly; they never fail a run, and without the secret
+  nothing is sent. GitHub disables the weekly runs of a public repository after 60 days without activity, and with them
+  the whole `infra-scan` workflow: enable it again before the next pull request.
 - First ruleset of `main`, without bypass: pull request required, no force push, no deletion, and these required status
   checks: `python`, `frontend`, `iac` and `workflows` (workflow `ci`), `custom-rules-scan` (`infra-scan`),
   `Template drift`, `pip-audit`, `gitleaks` and `Dependabot coverage` (`security-scan`). GitHub offers a check after its first run.

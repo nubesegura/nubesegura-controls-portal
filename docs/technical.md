@@ -106,7 +106,8 @@ at 80 % and 100 %. The API stage limits requests to 5 per second, with a burst o
 | Workflow | Runs on | Does |
 |---|---|---|
 | `ci` | Pull requests and `main` | Lint, types, imports, tests, samples, frontend, templates, workflows |
-| `infra-scan` | Pull requests and `main` | Checkov with the organization rules |
+| `infra-scan` | Pull requests and `main`; weekly only to report | Checkov with the organization rules; sends the findings of `main` to the findings tracker |
+| `findings-report` | `main`, weekly and manual | gitleaks and pip-audit, sent to the findings tracker |
 | `security-scan` | Pull requests, `main` and weekly | Template drift, `pip-audit`, Snyk, `gitleaks`, Dependabot coverage |
 | `deploy` | `main`, or by hand | Builds and prepares the change sets; executes nothing |
 | `apply` | By hand, with a plan | Executes the change sets, publishes the site, runs the smoke test |
