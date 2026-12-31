@@ -140,8 +140,10 @@ class FilterDropdown extends StatelessWidget {
     required this.values,
     required this.onChanged,
     this.all = true,
-    this.width = 180,
+    this.width = defaultWidth,
   });
+
+  static const double defaultWidth = 180;
 
   final String label;
   final String? value;

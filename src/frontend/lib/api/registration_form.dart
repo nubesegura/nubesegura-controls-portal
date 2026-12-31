@@ -341,6 +341,10 @@ class RegistrationForm extends ChangeNotifier {
           _values.values.any((String v) => v.isNotEmpty));
 
   EngineOffer offer(Engine engine) {
+    // Not even said to be down: there is no hook for this control.
+    if (engine == Engine.hook && control?.cloud == 'GCP') {
+      return EngineOffer.notChecked;
+    }
     final bool down =
         _catalog?.sources.any(
           (DataSource source) =>
@@ -348,7 +352,7 @@ class RegistrationForm extends ChangeNotifier {
         ) ??
         false;
     if (down) return EngineOffer.unavailable;
-    if (!(control?.engines.contains(engine.name) ?? false)) {
+    if (!(control?.exceptionEngines.contains(engine.name) ?? false)) {
       return EngineOffer.notChecked;
     }
     return (rules?.engines.contains(engine) ?? false)
@@ -357,7 +361,7 @@ class RegistrationForm extends ChangeNotifier {
   }
 
   /// The user chooses only when the control has both engines.
-  bool get choosesEngines => (control?.engines.length ?? 0) > 1;
+  bool get choosesEngines => (control?.exceptionEngines.length ?? 0) > 1;
 
   /// The engines the exception is for, in a fixed order.
   List<Engine> get engines => <Engine>[
@@ -374,7 +378,8 @@ class RegistrationForm extends ChangeNotifier {
     }
     final Control? selected = control;
     for (final Engine engine in Engine.values) {
-      if (selected == null || !selected.engines.contains(engine.name)) {
+      if (selected == null ||
+          !selected.exceptionEngines.contains(engine.name)) {
         _chosen.remove(engine);
         // While another control is being searched, the values wait for it.
         if (selected != null) _clearScope(engine);

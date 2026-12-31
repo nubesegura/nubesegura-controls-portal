@@ -56,6 +56,30 @@ Map<String, Object?> formControl(
   'security_hub': null,
 };
 
+/// A Google Cloud control as the publisher builds it: no Security Hub, Terraform
+/// only, and a conforming example of another resource type.
+Map<String, Object?> googleControl(
+  String id, {
+  String title = 'Example control',
+  String? severity,
+}) => <String, Object?>{
+  ...formControl(id, <String>['checkov'], title: title),
+  'severity': ?severity,
+  'resources': <String, Object?>{
+    'terraform': <String, Object?>{
+      'type': 'google_example_resource',
+      'logical_id': 'example',
+      'required_properties': <String>[],
+    },
+  },
+  'examples': <String, Object?>{
+    'terraform': <String, Object?>{
+      'compliant': 'resource "google_example_other" "example" {}',
+      'non_compliant': 'resource "google_example_resource" "example" {}',
+    },
+  },
+};
+
 class FakeBrowser implements Browser {
   FakeBrowser([String address = '$site/']) : location = Uri.parse(address);
 

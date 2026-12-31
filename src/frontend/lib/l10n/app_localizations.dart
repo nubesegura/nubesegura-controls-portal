@@ -298,6 +298,12 @@ abstract class AppLocalizations {
   /// **'Search by code, title or Security Hub control'**
   String get search;
 
+  /// No description provided for @searchNoHub.
+  ///
+  /// In en, this message translates to:
+  /// **'Search by code or title'**
+  String get searchNoHub;
+
   /// No description provided for @searchLabel.
   ///
   /// In en, this message translates to:
@@ -327,6 +333,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Filters ({count})'**
   String filtersActive(int count);
+
+  /// No description provided for @cloud.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloud'**
+  String get cloud;
+
+  /// No description provided for @cloudAws.
+  ///
+  /// In en, this message translates to:
+  /// **'AWS'**
+  String get cloudAws;
+
+  /// No description provided for @cloudGoogle.
+  ///
+  /// In en, this message translates to:
+  /// **'Google Cloud'**
+  String get cloudGoogle;
+
+  /// No description provided for @severityOf.
+  ///
+  /// In en, this message translates to:
+  /// **'Severity: {severity}'**
+  String severityOf(String severity);
 
   /// No description provided for @service.
   ///

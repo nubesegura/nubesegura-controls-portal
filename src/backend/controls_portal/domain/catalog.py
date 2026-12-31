@@ -10,9 +10,8 @@ Record = dict[str, Any]
 _TOOLS = ("cloudformation", "terraform")
 _RESOURCE = f.object_of({"type": f.is_text, "logical_id": f.is_text, "required_properties": f.list_of(f.is_text)})
 _EXAMPLE = f.object_of({"compliant": f.is_text, "non_compliant": f.is_text})
-_SECURITY_HUB = f.object_of(
-    {"control": f.is_text, "severity": f.one_of("INFORMATIONAL", "LOW", "MEDIUM", "HIGH", "CRITICAL")}
-)
+_SEVERITY = f.one_of("INFORMATIONAL", "LOW", "MEDIUM", "HIGH", "CRITICAL")
+_SECURITY_HUB = f.object_of({"control": f.is_text, "severity": _SEVERITY})
 _MODE = f.one_of("WARN", "FAIL")
 
 _REQUIRED: dict[str, f.Check] = {
@@ -29,7 +28,8 @@ _REQUIRED: dict[str, f.Check] = {
     "resources": f.object_of({}, dict.fromkeys(_TOOLS, _RESOURCE)),
     "examples": f.object_of({}, dict.fromkeys(_TOOLS, _EXAMPLE)),
 }
-_OPTIONAL: dict[str, f.Check] = {"mode": f.object_of({}, {"dev": _MODE, "prod": _MODE})}
+# `severity` is the own one of a control without a Security Hub equivalent.
+_OPTIONAL: dict[str, f.Check] = {"mode": f.object_of({}, {"dev": _MODE, "prod": _MODE}), "severity": _SEVERITY}
 
 
 CATALOG_FIELDS = frozenset(_REQUIRED) | frozenset(_OPTIONAL)
@@ -37,8 +37,10 @@ CATALOG_FIELDS = frozenset(_REQUIRED) | frozenset(_OPTIONAL)
 
 def catalog_problem(record: object, source: str) -> str | None:
     problem = f.first_problem(record, _REQUIRED, _OPTIONAL)
-    if problem is None and isinstance(record, dict) and source not in record["engines"]:
-        return "invalid field: engines"
+    if problem is None and isinstance(record, dict):
+        engines = record["engines"]
+        if source not in engines or ("hook" in engines and f.has_no_hooks(record["id"])):
+            return "invalid field: engines"
     return problem
 
 

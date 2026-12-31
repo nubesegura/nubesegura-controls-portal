@@ -246,7 +246,7 @@ class _RegistrationFieldsState extends State<RegistrationFields> {
           )
       else
         for (final Engine engine in Engine.values) ...<Widget>[
-          if (control.engines.contains(engine.name)) ...<Widget>[
+          if (control.exceptionEngines.contains(engine.name)) ...<Widget>[
             Text(_onlyEngine(l10n, engine)),
             if (_form.offer(engine) != EngineOffer.available)
               WarningLine(

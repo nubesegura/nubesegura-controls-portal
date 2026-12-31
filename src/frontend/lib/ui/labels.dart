@@ -13,6 +13,11 @@ String engineLabel(AppLocalizations l10n, String engine) => switch (engine) {
 String enginesLabel(AppLocalizations l10n, List<String> engines) =>
     engines.map((String engine) => engineLabel(l10n, engine)).join(', ');
 
+String cloudLabel(AppLocalizations l10n, String cloud) => switch (cloud) {
+  'GCP' => l10n.cloudGoogle,
+  _ => l10n.cloudAws,
+};
+
 String severityLabel(AppLocalizations l10n, String? severity) =>
     switch (severity) {
       'INFORMATIONAL' => l10n.severityInformational,

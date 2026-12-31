@@ -88,6 +88,7 @@ class _Card extends StatelessWidget {
     final bool hook = control.engines.contains('hook');
     final String? types = resourceTypesLabel(l10n, control);
     final String? hub = control.securityHubControl;
+    final String? severity = control.severity;
     return Padding(
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
@@ -108,18 +109,18 @@ class _Card extends StatelessWidget {
                 for (final String environment in control.environments)
                   _Mode(environment, control.modes[environment]),
               Text(
-                hub == null
-                    ? l10n.noEquivalent
-                    : l10n.securityHub(
-                        hub,
-                        severityLabel(l10n, control.severity),
-                      ),
+                hub != null
+                    ? l10n.securityHub(hub, severityLabel(l10n, severity))
+                    : severity != null
+                    ? l10n.severityOf(severityLabel(l10n, severity))
+                    : l10n.noEquivalent,
               ),
             ],
           ),
           const SizedBox(height: AppSpacing.md),
           _Field(l10n.whatItIs, control.description),
           _Field(l10n.whatItPrevents, control.prevents),
+          _Field(l10n.cloud, cloudLabel(l10n, control.cloud)),
           _Field(l10n.service, control.service),
           if (types != null) _Field(l10n.resourceType, types, code: true),
           _Field(l10n.environments, control.environments.join(', ')),
@@ -207,7 +208,11 @@ class _Examples extends StatefulWidget {
 }
 
 class _ExamplesState extends State<_Examples> {
-  late String _tool = widget.browser.readLastTool() == _terraform
+  /// CloudFormation is only of AWS.
+  bool get _onlyTerraform => widget.control.cloud == 'GCP';
+
+  late String _tool =
+      _onlyTerraform || widget.browser.readLastTool() == _terraform
       ? _terraform
       : _cloudFormation;
 
@@ -251,10 +256,11 @@ class _ExamplesState extends State<_Examples> {
           alignment: Alignment.centerLeft,
           child: SegmentedButton<String>(
             segments: <ButtonSegment<String>>[
-              ButtonSegment<String>(
-                value: _cloudFormation,
-                label: Text(l10n.cloudFormation),
-              ),
+              if (!_onlyTerraform)
+                ButtonSegment<String>(
+                  value: _cloudFormation,
+                  label: Text(l10n.cloudFormation),
+                ),
               ButtonSegment<String>(
                 value: _terraform,
                 label: Text(l10n.terraform),
@@ -268,11 +274,12 @@ class _ExamplesState extends State<_Examples> {
         if (resource != null) ...<Widget>[
           _Field(l10n.resource, resource.type, code: true),
           _Field(l10n.logicalId, resource.logicalId, code: true),
-          _Field(
-            l10n.requiredProperties,
-            resource.requiredProperties.join(', '),
-            code: true,
-          ),
+          if (resource.requiredProperties.isNotEmpty)
+            _Field(
+              l10n.requiredProperties,
+              resource.requiredProperties.join(', '),
+              code: true,
+            ),
         ],
         if (_tool == _terraform &&
             widget.control.engines.every((String engine) => engine == 'hook'))
