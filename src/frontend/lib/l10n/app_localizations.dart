@@ -337,7 +337,7 @@ abstract class AppLocalizations {
   /// No description provided for @cloud.
   ///
   /// In en, this message translates to:
-  /// **'Cloud'**
+  /// **'Platform'**
   String get cloud;
 
   /// No description provided for @cloudAws.

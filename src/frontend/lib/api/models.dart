@@ -173,6 +173,12 @@ class Control {
   final Map<String, ToolResource> resources;
   final Map<String, ToolExample> examples;
 
+  /// The types the list is filtered by: the CloudFormation ones, else the
+  /// Terraform one.
+  List<String> get resourceTypes => cloudFormationTypes.isNotEmpty
+      ? cloudFormationTypes
+      : <String>[?resources['terraform']?.type];
+
   /// `AWS` or `GCP`, the `<CLOUD>` part of `SC-<CLOUD>-<SERVICE>-NNN`.
   String get cloud => id.startsWith('SC-GCP-') ? 'GCP' : 'AWS';
 

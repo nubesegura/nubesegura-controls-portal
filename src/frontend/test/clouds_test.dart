@@ -1,3 +1,4 @@
+import 'package:controls_portal/ui/filters.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -78,6 +79,112 @@ void main() {
     expect(find.text('SC-AWS-S3-001'), findsOneWidget);
   });
 
+  Finder dropdown(String label) => find.descendant(
+    of: find.widgetWithText(FilterDropdown, label),
+    matching: find.byType(DropdownButton<String>),
+  );
+
+  List<String?> offered(WidgetTester tester, String label) => <String?>[
+    for (final DropdownMenuItem<String> item
+        in tester.widget<DropdownButton<String>>(dropdown(label)).items!)
+      item.value,
+  ];
+
+  /// A Google Cloud control of an invented resource type.
+  Map<String, Object?> invented(String id, String type) => <String, Object?>{
+    ...googleControl(id),
+    'resources': <String, Object?>{
+      'terraform': <String, Object?>{
+        'type': type,
+        'logical_id': 'example',
+        'required_properties': <String>[],
+      },
+    },
+  };
+
+  testWidgets('the types are those of the platform and service, and narrow', (
+    WidgetTester tester,
+  ) async {
+    const String demo = 'SC-GCP-DEMO-001';
+    const String other = 'SC-GCP-OTHER-002';
+    final Harness h = Harness()
+      ..backend.controls = <Object?>[
+        ...sampleControls(),
+        invented(demo, 'google_example_resource'),
+        invented(other, 'google_other_resource'),
+      ];
+    await open(tester, h, path: '/controls?cloud=GCP', size: wide);
+
+    expect(offered(tester, 'Service'), <String>['', 'DEMO', 'OTHER']);
+    expect(offered(tester, 'Resource type'), <String>[
+      '',
+      'google_example_resource',
+      'google_other_resource',
+    ]);
+
+    await tester.tap(dropdown('Service'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OTHER').last);
+    await tester.pumpAndSettle();
+    expect(offered(tester, 'Resource type'), <String>[
+      '',
+      'google_other_resource',
+    ]);
+    await tester.tap(dropdown('Resource type'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('google_other_resource').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text(other), findsOneWidget);
+    expect(find.text(demo), findsNothing);
+  });
+
+  Map<String, Object?> balancer(String id, String type) => <String, Object?>{
+    ...formControl(id, <String>['hook']),
+    'resources': <String, Object?>{
+      'cloudformation': <String, Object?>{
+        'type': type,
+        'logical_id': 'Example',
+        'required_properties': <String>[],
+      },
+    },
+  };
+
+  for (final Size size in const <Size>[Size(412, 915), Size(320, 640)]) {
+    testWidgets('a long type fits in the sheet at ${size.width} and 200 %', (
+      WidgetTester tester,
+    ) async {
+      const String long = 'AWS::ElasticLoadBalancingV2::LoadBalancer';
+      const String other = 'AWS::S3::Bucket';
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final Harness h = Harness()
+        ..backend.controls = <Object?>[
+          balancer('SC-AWS-ELB-001', long),
+          balancer('SC-AWS-S3-001', other),
+        ];
+      await open(tester, h, path: '/controls?type=$long', size: size);
+
+      expect(find.text('SC-AWS-ELB-001'), findsOneWidget);
+      expect(find.text('SC-AWS-S3-001'), findsNothing);
+
+      await tester.tap(find.text('Filters (1)'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(dropdown('Resource type'));
+      await tester.pumpAndSettle();
+
+      expect(offered(tester, 'Resource type'), <String>['', long, other]);
+      expect(tester.takeException(), isNull);
+      expectShownWhole(
+        tester,
+        find.descendant(
+          of: dropdown('Resource type'),
+          matching: find.text(long),
+        ),
+      );
+    });
+  }
+
   testWidgets('a Google card has no Security Hub nor CloudFormation', (
     WidgetTester tester,
   ) async {
@@ -110,7 +217,7 @@ void main() {
   ) async {
     await open(tester, mixed(), size: wide);
 
-    await pick(tester, 'Cloud', 'Google Cloud');
+    await pick(tester, 'Platform', 'Google Cloud');
     expect(address(tester), '/controls?cloud=GCP');
 
     await tester.enterText(find.byType(TextField), 'SC-');
@@ -148,12 +255,12 @@ void main() {
       await open(tester, mixed(), size: size);
 
       expect(tester.takeException(), isNull);
-      // Behind the button when they do not fit in one row.
+      // Behind the button in a window too low for two rows of filters.
       if (find.text('Filters').evaluate().isNotEmpty) {
         await tester.tap(find.text('Filters'));
         await tester.pumpAndSettle();
       }
-      expect(find.widgetWithText(InputDecorator, 'Cloud'), findsOneWidget);
+      expect(find.widgetWithText(InputDecorator, 'Platform'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

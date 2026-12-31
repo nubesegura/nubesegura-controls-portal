@@ -147,7 +147,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get cloud => 'Cloud';
+  String get cloud => 'Platform';
 
   @override
   String get cloudAws => 'AWS';

@@ -1,3 +1,4 @@
+import 'package:controls_portal/ui/filters.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -104,6 +105,39 @@ void main() {
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
       isEmpty,
     );
+  });
+
+  for (final (Size size, double scale, bool inline)
+      in const <(Size, double, bool)>[
+        (Size(1280, 800), 1, true),
+        (Size(1280, 800), 2, false),
+        // 88 px of the window are above the content, which needs 640.
+        (Size(1280, 728), 1, true),
+        (Size(1280, 727), 1, false),
+        (Size(412, 915), 1, false),
+      ]) {
+    testWidgets('filters in sight at $size, text x$scale: $inline', (
+      WidgetTester tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await open(tester, sample(), size: size);
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(FilterDropdown), findsNWidgets(inline ? 6 : 0));
+      expect(find.text('Filters'), inline ? findsNothing : findsOneWidget);
+    });
+  }
+
+  testWidgets('the on-screen keyboard puts the filters behind the button', (
+    WidgetTester tester,
+  ) async {
+    tester.view.viewInsets = const FakeViewPadding(bottom: 350);
+    await open(tester, sample(), size: const Size(1024, 768));
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(FilterDropdown), findsNothing);
+    expect(find.text('Filters'), findsOneWidget);
   });
 
   testWidgets('a phone filters in a sheet and keeps them on the way back', (
