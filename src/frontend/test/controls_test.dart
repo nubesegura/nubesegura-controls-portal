@@ -46,7 +46,7 @@ void main() {
   ) async {
     await open(tester, sample(), size: wide);
 
-    expect(find.text('S3 - AWS::S3::Bucket'), findsNWidgets(2));
+    expect(find.text('AWS - S3 - AWS::S3::Bucket'), findsNWidgets(2));
     expect(find.text('Hook, Checkov'), findsOneWidget);
     expect(find.text('No equivalent'), findsOneWidget);
     expect(
@@ -113,7 +113,8 @@ void main() {
 
     await tester.tap(find.text('Filters'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('All').first);
+    // The second filter is the service one, after the cloud one.
+    await tester.tap(find.text('All').at(1));
     await tester.pumpAndSettle();
     await tester.tap(find.text('LAMBDA').last);
     await tester.pumpAndSettle();

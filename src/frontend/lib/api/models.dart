@@ -124,7 +124,11 @@ class Control {
         },
         severity: switch (securityHub) {
           {'severity': final String severity} => severity,
-          _ => null,
+          // Its own severity, when there is no Security Hub equivalent.
+          _ => switch (json['severity']) {
+            final String severity => severity,
+            _ => null,
+          },
         },
         cloudFormationTypes: <String>[?parsed['cloudformation']?.type],
         resources: parsed,
@@ -159,7 +163,7 @@ class Control {
   final Map<String, String> modes;
   final String? securityHubControl;
 
-  /// Null when there is no Security Hub equivalent.
+  /// The Security Hub one, else the own one; null when there is none.
   final String? severity;
 
   /// Empty for a control that only checks Terraform.
@@ -169,7 +173,16 @@ class Control {
   final Map<String, ToolResource> resources;
   final Map<String, ToolExample> examples;
 
-  /// The `<SERVICE>` part of `SC-AWS-<SERVICE>-NNN`.
+  /// `AWS` or `GCP`, the `<CLOUD>` part of `SC-<CLOUD>-<SERVICE>-NNN`.
+  String get cloud => id.startsWith('SC-GCP-') ? 'GCP' : 'AWS';
+
+  /// The engines that can take an exception: hooks exist only in AWS.
+  List<String> get exceptionEngines => <String>[
+    for (final String engine in engines)
+      if (engine != 'hook' || cloud != 'GCP') engine,
+  ];
+
+  /// The `<SERVICE>` part of the ID.
   String get service {
     final List<String> parts = id.split('-');
     return parts.length == 4 ? parts[2] : '';

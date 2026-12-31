@@ -159,7 +159,7 @@ def validate(
         problems["control_id"] = problem
     elif (control := controls.get(str(control_id))) is None:
         problems["control_id"] = "not_in_catalog"
-    elif engine not in control["engines"]:
+    elif engine not in control["engines"] or (engine == "hook" and f.has_no_hooks(str(control_id))):
         problems["engine"] = "not_in_control"
         control = None
 

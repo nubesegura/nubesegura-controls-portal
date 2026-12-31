@@ -80,5 +80,12 @@ def is_timestamp(value: object) -> bool:
     return True
 
 
-is_control_id = matching(r"SC-AWS-[A-Z0-9]+-\d{3}")
+is_control_id = matching(r"SC-(AWS|GCP)-[A-Z0-9]+-\d{3}")
+
+
+def has_no_hooks(control_id: str) -> bool:
+    """Hooks exist only in AWS."""
+    return control_id.startswith("SC-GCP-")
+
+
 is_region = matching(r"[a-z]{2}(-[a-z]+)+-\d")

@@ -127,6 +127,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get search => 'Search by code, title or Security Hub control';
 
   @override
+  String get searchNoHub => 'Search by code or title';
+
+  @override
   String get searchLabel => 'Search';
 
   @override
@@ -141,6 +144,20 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String filtersActive(int count) {
     return 'Filters ($count)';
+  }
+
+  @override
+  String get cloud => 'Cloud';
+
+  @override
+  String get cloudAws => 'AWS';
+
+  @override
+  String get cloudGoogle => 'Google Cloud';
+
+  @override
+  String severityOf(String severity) {
+    return 'Severity: $severity';
   }
 
   @override

@@ -19,6 +19,15 @@ const List<int> _columns = <int>[3, 5, 2, 2, 2];
 
 const double _chevronWidth = 24;
 
+/// Width of the button that clears the filters, before the scale of the text.
+const double _clearWidth = 80;
+
+/// What [count] filters need to stay in one row.
+double _filterRowWidth(BuildContext context, int count) =>
+    2 * AppSpacing.md +
+    count * (FilterDropdown.defaultWidth + AppSpacing.sm) +
+    MediaQuery.textScalerOf(context).scale(_clearWidth);
+
 /// The catalog with search and filters, ordered by ID.
 class ControlsScreen extends StatefulWidget {
   const ControlsScreen({
@@ -69,12 +78,27 @@ class _ControlsScreenState extends State<ControlsScreen> {
       forbidden: const SizedBox.shrink(),
       builder: (Catalog data) => LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) =>
-            _list(l10n, data, table: constraints.maxWidth >= _tableWidth),
+            _list(context, l10n, data, width: constraints.maxWidth),
       ),
     );
   }
 
-  Widget _list(AppLocalizations l10n, Catalog data, {required bool table}) {
+  Widget _list(
+    BuildContext context,
+    AppLocalizations l10n,
+    Catalog data, {
+    required double width,
+  }) {
+    final bool table = width >= _tableWidth;
+    final _Filters filters = _Filters(
+      controls: data.controls,
+      query: widget.query,
+      onQuery: widget.onQuery,
+    );
+    // Filters that wrap would push the list out of a short window.
+    final bool inline =
+        table &&
+        width >= _filterRowWidth(context, filters.dropdowns(l10n).length);
     final List<Control> shown = widget.query.apply(data.controls);
     final String? updated = publicationLabel(l10n, data.sources);
     final bool empty =
@@ -97,25 +121,22 @@ class _ControlsScreenState extends State<ControlsScreen> {
           ),
         SearchField(
           controller: _search,
-          hint: l10n.search,
+          // Security Hub is only of AWS.
+          hint: widget.query.cloud == 'GCP' ? l10n.searchNoHub : l10n.search,
           onChanged: (String text) =>
               widget.onQuery(widget.query.withText(text)),
         ),
-        if (table) ...<Widget>[
+        if (inline)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-            child: _Filters(
-              controls: data.controls,
-              query: widget.query,
-              onQuery: widget.onQuery,
-            ),
-          ),
-          if (shown.isNotEmpty) const _TableHeader(),
-        ] else
+            child: filters,
+          )
+        else
           FiltersButton(
             count: widget.query.filterCount,
             onPressed: () => _openFilters(data.controls),
           ),
+        if (table && shown.isNotEmpty) const _TableHeader(),
         Expanded(
           child: shown.isEmpty && data.controls.isNotEmpty
               ? MessageView(
@@ -176,55 +197,65 @@ class _Filters extends StatelessWidget {
   final ValueChanged<ControlQuery> onQuery;
 
   @override
-  Widget build(BuildContext context) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
+  Widget build(BuildContext context) => FilterWrap(
+    onClear: query.isEmpty ? null : () => onQuery(const ControlQuery()),
+    filters: dropdowns(AppLocalizations.of(context)),
+  );
+
+  List<Widget> dropdowns(AppLocalizations l10n) {
     final List<String> services = <String>{
       for (final Control control in controls) control.service,
     }.toList()..sort();
-    return FilterWrap(
-      onClear: query.isEmpty ? null : () => onQuery(const ControlQuery()),
-      filters: <Widget>[
-        FilterDropdown(
-          label: l10n.service,
-          value: query.service,
-          values: <String, String>{
-            for (final String service in services) service: service,
-          },
-          onChanged: (String? value) => onQuery(query.withService(value)),
-        ),
-        FilterDropdown(
-          label: l10n.engine,
-          value: query.engine,
-          values: <String, String>{
-            for (final String engine in <String>['hook', 'checkov'])
-              engine: engineLabel(l10n, engine),
-          },
-          onChanged: (String? value) => onQuery(query.withEngine(value)),
-        ),
-        FilterDropdown(
-          label: l10n.environment,
-          value: query.environment,
-          values: const <String, String>{'dev': 'dev', 'prod': 'prod'},
-          onChanged: (String? value) => onQuery(query.withEnvironment(value)),
-        ),
-        FilterDropdown(
-          label: l10n.severity,
-          value: query.severity,
-          values: <String, String>{
-            for (final String severity in <String>[
-              'CRITICAL',
-              'HIGH',
-              'MEDIUM',
-              'LOW',
-              'INFORMATIONAL',
-            ])
-              severity: severityLabel(l10n, severity),
-            ControlQuery.noEquivalent: l10n.noEquivalent,
-          },
-          onChanged: (String? value) => onQuery(query.withSeverity(value)),
-        ),
-      ],
-    );
+    return <Widget>[
+      FilterDropdown(
+        label: l10n.cloud,
+        value: query.cloud,
+        values: <String, String>{
+          for (final String cloud in <String>['AWS', 'GCP'])
+            cloud: cloudLabel(l10n, cloud),
+        },
+        onChanged: (String? value) => onQuery(query.withCloud(value)),
+      ),
+      FilterDropdown(
+        label: l10n.service,
+        value: query.service,
+        values: <String, String>{
+          for (final String service in services) service: service,
+        },
+        onChanged: (String? value) => onQuery(query.withService(value)),
+      ),
+      FilterDropdown(
+        label: l10n.engine,
+        value: query.engine,
+        values: <String, String>{
+          for (final String engine in <String>['hook', 'checkov'])
+            engine: engineLabel(l10n, engine),
+        },
+        onChanged: (String? value) => onQuery(query.withEngine(value)),
+      ),
+      FilterDropdown(
+        label: l10n.environment,
+        value: query.environment,
+        values: const <String, String>{'dev': 'dev', 'prod': 'prod'},
+        onChanged: (String? value) => onQuery(query.withEnvironment(value)),
+      ),
+      FilterDropdown(
+        label: l10n.severity,
+        value: query.severity,
+        values: <String, String>{
+          for (final String severity in <String>[
+            'CRITICAL',
+            'HIGH',
+            'MEDIUM',
+            'LOW',
+            'INFORMATIONAL',
+          ])
+            severity: severityLabel(l10n, severity),
+          ControlQuery.noEquivalent: l10n.noEquivalent,
+        },
+        onChanged: (String? value) => onQuery(query.withSeverity(value)),
+      ),
+    ];
   }
 }
 
@@ -274,7 +305,11 @@ class _ControlRow extends StatelessWidget {
     final String engines = enginesLabel(l10n, control.engines);
     final String severity = severityLabel(l10n, control.severity);
     final String? types = resourceTypesLabel(l10n, control);
-    final String resource = <String>[control.service, ?types].join(' - ');
+    final String resource = <String>[
+      cloudLabel(l10n, control.cloud),
+      control.service,
+      ?types,
+    ].join(' - ');
     final String environments = control.environments.join(', ');
     final Widget code = Text(
       control.id,

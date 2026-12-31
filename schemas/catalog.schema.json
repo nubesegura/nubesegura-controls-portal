@@ -54,7 +54,7 @@
         },
         "id": {
           "type": "string",
-          "pattern": "^SC-AWS-[A-Z0-9]+-\\d{3}$"
+          "pattern": "^SC-(AWS|GCP)-[A-Z0-9]+-\\d{3}$"
         },
         "title": {
           "type": "string",
@@ -146,6 +146,16 @@
                 }
               }
             }
+          ]
+        },
+        "severity": {
+          "description": "Own severity of a control without a Security Hub equivalent.",
+          "enum": [
+            "INFORMATIONAL",
+            "LOW",
+            "MEDIUM",
+            "HIGH",
+            "CRITICAL"
           ]
         },
         "coverage": {

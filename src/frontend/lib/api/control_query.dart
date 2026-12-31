@@ -5,6 +5,7 @@ import 'models.dart';
 class ControlQuery {
   const ControlQuery({
     this.text = '',
+    this.cloud,
     this.service,
     this.engine,
     this.environment,
@@ -20,6 +21,7 @@ class ControlQuery {
 
     return ControlQuery(
       text: values['q'] ?? '',
+      cloud: filter('cloud'),
       service: filter('service'),
       engine: filter('engine'),
       environment: filter('env'),
@@ -31,18 +33,29 @@ class ControlQuery {
   static const String noEquivalent = 'NONE';
 
   final String text;
+  final String? cloud;
   final String? service;
   final String? engine;
   final String? environment;
   final String? severity;
 
   int get filterCount =>
-      <String?>[service, engine, environment, severity].nonNulls.length;
+      <String?>[cloud, service, engine, environment, severity].nonNulls.length;
 
   bool get isEmpty => text.isEmpty && filterCount == 0;
 
   ControlQuery withText(String value) => ControlQuery(
     text: value,
+    cloud: cloud,
+    service: service,
+    engine: engine,
+    environment: environment,
+    severity: severity,
+  );
+
+  ControlQuery withCloud(String? value) => ControlQuery(
+    text: text,
+    cloud: value,
     service: service,
     engine: engine,
     environment: environment,
@@ -51,6 +64,7 @@ class ControlQuery {
 
   ControlQuery withService(String? value) => ControlQuery(
     text: text,
+    cloud: cloud,
     service: value,
     engine: engine,
     environment: environment,
@@ -59,6 +73,7 @@ class ControlQuery {
 
   ControlQuery withEngine(String? value) => ControlQuery(
     text: text,
+    cloud: cloud,
     service: service,
     engine: value,
     environment: environment,
@@ -67,6 +82,7 @@ class ControlQuery {
 
   ControlQuery withEnvironment(String? value) => ControlQuery(
     text: text,
+    cloud: cloud,
     service: service,
     engine: engine,
     environment: value,
@@ -75,6 +91,7 @@ class ControlQuery {
 
   ControlQuery withSeverity(String? value) => ControlQuery(
     text: text,
+    cloud: cloud,
     service: service,
     engine: engine,
     environment: environment,
@@ -85,7 +102,8 @@ class ControlQuery {
   List<Control> apply(List<Control> controls) {
     final String needle = text.trim().toLowerCase();
     return controls.where((Control control) {
-      return (service == null || control.service == service) &&
+      return (cloud == null || control.cloud == cloud) &&
+          (service == null || control.service == service) &&
           (engine == null || control.engines.contains(engine)) &&
           (environment == null || control.environments.contains(environment)) &&
           (severity == null ||
@@ -106,6 +124,7 @@ class ControlQuery {
   String location([String? id]) {
     final Map<String, String> values = <String, String>{
       if (text.isNotEmpty) 'q': text,
+      'cloud': ?cloud,
       'service': ?service,
       'engine': ?engine,
       'env': ?environment,

@@ -17,6 +17,8 @@ void main() {
     'controls_no_matches': ('/controls?q=nothing', null),
     'control_hook_terraform': ('/controls/SC-AWS-LAMBDA-002', 'terraform'),
     'control_both_cloudformation': ('/controls/SC-AWS-S3-001', null),
+    'controls_google': ('/controls?cloud=GCP', null),
+    'control_google': ('/controls/SC-GCP-DEMO-001', null),
   };
 
   Future<void> shot(
@@ -34,7 +36,22 @@ void main() {
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final Harness h = Harness()
-      ..backend.controls = sampleControls()
+      ..backend.controls = <Object?>[
+        ...sampleControls(),
+        // Only on the screens of Google, so the others stay as they are.
+        if (path.contains('GCP')) ...<Object?>[
+          googleControl(
+            'SC-GCP-DEMO-001',
+            title: 'Example control one',
+            severity: 'LOW',
+          ),
+          googleControl(
+            'SC-GCP-SAMPLE-002',
+            title: 'Example control two',
+            severity: 'MEDIUM',
+          ),
+        ],
+      ]
       ..browser.lastTool = tool;
     await h.signedIn(path);
     await tester.pumpWidget(h.app(mode));

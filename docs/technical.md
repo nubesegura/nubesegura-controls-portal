@@ -82,6 +82,10 @@ Exists only with real data. A publisher invokes the publication function synchro
 - A control ID used for two different controls rejects the publication.
 - A rejection stores nothing and returns a function error: the publisher must check `FunctionError`.
 
+Control IDs are `SC-<AWS|GCP>-<SERVICE>-NNN`; the cloud shown by the portal comes from that part. A control without a
+Security Hub equivalent can give its own `severity`. Hooks exist only in AWS: a `SC-GCP-*` record with the hook engine is
+left out.
+
 The answer has `status`, `kind`, `source`, `records`, `records_left_out`, `left_out_positions` and `warnings`.
 
 ## Logs and alarms

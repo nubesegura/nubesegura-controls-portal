@@ -72,7 +72,7 @@ class _ControlPickerState extends State<ControlPicker> {
                       ),
                       Text(selected.title),
                       Text(
-                        enginesLabel(l10n, selected.engines),
+                        enginesLabel(l10n, selected.exceptionEngines),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
