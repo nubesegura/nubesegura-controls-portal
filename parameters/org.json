@@ -2,7 +2,7 @@
   "SiteDomainName": "controls.nube-segura.com",
   "AddressStage": "own",
   "DataMode": "real",
-  "ConnectedSources": "checkov",
+  "ConnectedSources": "both",
   "LoginDomainPrefix": "nubesegura-ctrlportal-org",
   "BlockedCountries": ["CN", "RU", "KP", "BY", "IR", "SY"],
   "DownloadThresholdBytes": 2147483648

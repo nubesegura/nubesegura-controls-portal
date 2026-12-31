@@ -1,6 +1,6 @@
 # Architecture - Controls Portal
 
-> **Status:** set to real data, with the Checkov source connected. The own address is being added in [stages](runbook.md#own-address).
+> **Status:** set to real data, with the hooks and Checkov sources connected. The own address is being added in [stages](runbook.md#own-address).
 
 The controls portal is a read-only website, behind login, that shows the security controls of the organization. Diagrams: [components](architect_components.png) and [layers](architect_layers.png); sources in `architect_components.drawio`, `architect_layers.drawio` and `scripts/diagrams/`.
 
