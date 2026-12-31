@@ -43,7 +43,7 @@
   "filters": "Filters",
   "filtersActive": "Filters ({count})",
   "@filtersActive": {"placeholders": {"count": {"type": "int"}}},
-  "cloud": "Cloud",
+  "cloud": "Platform",
   "cloudAws": "AWS",
   "cloudGoogle": "Google Cloud",
   "severityOf": "Severity: {severity}",

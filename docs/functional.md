@@ -29,7 +29,8 @@ within five minutes.
 A list of the controls of CloudFormation hooks and Checkov rules. A control that both engines have appears once.
 
 - Search by code, title, description or Security Hub control.
-- Filter by service, engine, environment and severity. Search and filters are kept in the address.
+- Filter by platform (AWS or Google Cloud), service, resource type, engine, environment and severity. Search and
+  filters are kept in the address.
 - The card of a control shows what it is and what it prevents, engines, environments, Regions, the mode of a hook per
   environment (warns, blocks or not published), the related Security Hub control and its severity, the resource and the
   properties it requires, and a compliant and a non-compliant example for CloudFormation and Terraform.

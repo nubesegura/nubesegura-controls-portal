@@ -7,6 +7,7 @@ class ControlQuery {
     this.text = '',
     this.cloud,
     this.service,
+    this.resourceType,
     this.engine,
     this.environment,
     this.severity,
@@ -23,6 +24,7 @@ class ControlQuery {
       text: values['q'] ?? '',
       cloud: filter('cloud'),
       service: filter('service'),
+      resourceType: filter('type'),
       engine: filter('engine'),
       environment: filter('env'),
       severity: filter('severity'),
@@ -35,12 +37,19 @@ class ControlQuery {
   final String text;
   final String? cloud;
   final String? service;
+  final String? resourceType;
   final String? engine;
   final String? environment;
   final String? severity;
 
-  int get filterCount =>
-      <String?>[cloud, service, engine, environment, severity].nonNulls.length;
+  int get filterCount => <String?>[
+    cloud,
+    service,
+    resourceType,
+    engine,
+    environment,
+    severity,
+  ].nonNulls.length;
 
   bool get isEmpty => text.isEmpty && filterCount == 0;
 
@@ -48,24 +57,43 @@ class ControlQuery {
     text: value,
     cloud: cloud,
     service: service,
+    resourceType: resourceType,
     engine: engine,
     environment: environment,
     severity: severity,
   );
 
-  ControlQuery withCloud(String? value) => ControlQuery(
-    text: text,
-    cloud: value,
-    service: service,
-    engine: engine,
-    environment: environment,
-    severity: severity,
-  );
+  /// A service and a type belong to one platform, so they are cleared.
+  ControlQuery withCloud(String? value) => value == cloud
+      ? this
+      : ControlQuery(
+          text: text,
+          cloud: value,
+          service: null,
+          resourceType: null,
+          engine: engine,
+          environment: environment,
+          severity: severity,
+        );
 
-  ControlQuery withService(String? value) => ControlQuery(
+  /// A type belongs to one service, so it is cleared.
+  ControlQuery withService(String? value) => value == service
+      ? this
+      : ControlQuery(
+          text: text,
+          cloud: cloud,
+          service: value,
+          resourceType: null,
+          engine: engine,
+          environment: environment,
+          severity: severity,
+        );
+
+  ControlQuery withResourceType(String? value) => ControlQuery(
     text: text,
     cloud: cloud,
-    service: value,
+    service: service,
+    resourceType: value,
     engine: engine,
     environment: environment,
     severity: severity,
@@ -75,6 +103,7 @@ class ControlQuery {
     text: text,
     cloud: cloud,
     service: service,
+    resourceType: resourceType,
     engine: value,
     environment: environment,
     severity: severity,
@@ -84,6 +113,7 @@ class ControlQuery {
     text: text,
     cloud: cloud,
     service: service,
+    resourceType: resourceType,
     engine: engine,
     environment: value,
     severity: severity,
@@ -93,10 +123,26 @@ class ControlQuery {
     text: text,
     cloud: cloud,
     service: service,
+    resourceType: resourceType,
     engine: engine,
     environment: environment,
     severity: value,
   );
+
+  /// The services of [controls] on the selected platform, sorted.
+  List<String> services(List<Control> controls) => <String>{
+    for (final Control control in controls)
+      if (cloud == null || control.cloud == cloud) control.service,
+  }.toList()..sort();
+
+  /// The resource types of [controls] on the selected platform and service,
+  /// sorted.
+  List<String> resourceTypes(List<Control> controls) => <String>{
+    for (final Control control in controls)
+      if ((cloud == null || control.cloud == cloud) &&
+          (service == null || control.service == service))
+        ...control.resourceTypes,
+  }.toList()..sort();
 
   /// The controls that meet the text and every filter, in the given order.
   List<Control> apply(List<Control> controls) {
@@ -104,6 +150,8 @@ class ControlQuery {
     return controls.where((Control control) {
       return (cloud == null || control.cloud == cloud) &&
           (service == null || control.service == service) &&
+          (resourceType == null ||
+              control.resourceTypes.contains(resourceType)) &&
           (engine == null || control.engines.contains(engine)) &&
           (environment == null || control.environments.contains(environment)) &&
           (severity == null ||
@@ -126,6 +174,7 @@ class ControlQuery {
       if (text.isNotEmpty) 'q': text,
       'cloud': ?cloud,
       'service': ?service,
+      'type': ?resourceType,
       'engine': ?engine,
       'env': ?environment,
       'severity': ?severity,

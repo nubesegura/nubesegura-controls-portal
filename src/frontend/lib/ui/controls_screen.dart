@@ -22,11 +22,32 @@ const double _chevronWidth = 24;
 /// Width of the button that clears the filters, before the scale of the text.
 const double _clearWidth = 80;
 
-/// What [count] filters need to stay in one row.
-double _filterRowWidth(BuildContext context, int count) =>
-    2 * AppSpacing.md +
-    count * (FilterDropdown.defaultWidth + AppSpacing.sm) +
-    MediaQuery.textScalerOf(context).scale(_clearWidth);
+/// Shortest content, and text scale under which, two rows of filters still leave
+/// room for the list.
+const double _twoRowsHeight = 640;
+const double _twoRowsTextScale = 1.5;
+
+/// Rows that [filters] and the button that clears them take in [width].
+int _filterRows(
+  BuildContext context,
+  double width,
+  List<FilterDropdown> filters,
+) {
+  final double room = width - 2 * AppSpacing.md;
+  int rows = 1;
+  double used = -AppSpacing.sm;
+  for (final double item in <double>[
+    for (final FilterDropdown filter in filters) filter.width,
+    MediaQuery.textScalerOf(context).scale(_clearWidth),
+  ]) {
+    used += AppSpacing.sm + item;
+    if (used > room) {
+      rows++;
+      used = item;
+    }
+  }
+  return rows;
+}
 
 /// The catalog with search and filters, ordered by ID.
 class ControlsScreen extends StatefulWidget {
@@ -78,7 +99,7 @@ class _ControlsScreenState extends State<ControlsScreen> {
       forbidden: const SizedBox.shrink(),
       builder: (Catalog data) => LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) =>
-            _list(context, l10n, data, width: constraints.maxWidth),
+            _list(context, l10n, data, size: constraints.biggest),
       ),
     );
   }
@@ -87,8 +108,9 @@ class _ControlsScreenState extends State<ControlsScreen> {
     BuildContext context,
     AppLocalizations l10n,
     Catalog data, {
-    required double width,
+    required Size size,
   }) {
+    final double width = size.width;
     final bool table = width >= _tableWidth;
     final _Filters filters = _Filters(
       controls: data.controls,
@@ -96,9 +118,14 @@ class _ControlsScreenState extends State<ControlsScreen> {
       onQuery: widget.onQuery,
     );
     // Filters that wrap would push the list out of a short window.
+    final int rows = _filterRows(context, width, filters.dropdowns(l10n));
     final bool inline =
         table &&
-        width >= _filterRowWidth(context, filters.dropdowns(l10n).length);
+        (rows == 1 ||
+            rows == 2 &&
+                // Less with the on-screen keyboard open.
+                size.height >= _twoRowsHeight &&
+                MediaQuery.textScalerOf(context).scale(1) < _twoRowsTextScale);
     final List<Control> shown = widget.query.apply(data.controls);
     final String? updated = publicationLabel(l10n, data.sources);
     final bool empty =
@@ -202,11 +229,8 @@ class _Filters extends StatelessWidget {
     filters: dropdowns(AppLocalizations.of(context)),
   );
 
-  List<Widget> dropdowns(AppLocalizations l10n) {
-    final List<String> services = <String>{
-      for (final Control control in controls) control.service,
-    }.toList()..sort();
-    return <Widget>[
+  List<FilterDropdown> dropdowns(AppLocalizations l10n) {
+    return <FilterDropdown>[
       FilterDropdown(
         label: l10n.cloud,
         value: query.cloud,
@@ -220,9 +244,20 @@ class _Filters extends StatelessWidget {
         label: l10n.service,
         value: query.service,
         values: <String, String>{
-          for (final String service in services) service: service,
+          for (final String service in query.services(controls))
+            service: service,
         },
         onChanged: (String? value) => onQuery(query.withService(value)),
+      ),
+      FilterDropdown(
+        label: l10n.resourceType,
+        value: query.resourceType,
+        // Types such as `AWS::ElasticLoadBalancingV2::LoadBalancer` are long.
+        width: 400,
+        values: <String, String>{
+          for (final String type in query.resourceTypes(controls)) type: type,
+        },
+        onChanged: (String? value) => onQuery(query.withResourceType(value)),
       ),
       FilterDropdown(
         label: l10n.engine,
